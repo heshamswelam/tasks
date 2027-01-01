@@ -266,7 +266,7 @@ function render(){
   $('list').innerHTML='<div class="cards">'+L.map(r=>{const c=r.status==='closed',P=partsOf(r),N=arr(r.need),Ph=arr(r.photos);
     return `<article class="tk${c?' done':r.pr==='u'?' urg':''}">
       <h3>${esc(r.title)} ${!c&&r.pr==='u'?'<span class="tag">URGENT</span>':''}</h3>
-      <div class="meta"><span>Machine <b>${esc(mlabel(r))}</b></span>${r.station?`<span>Station <b>${esc(r.station)}</b></span>`:''}<span>Date <b>${esc(fdate(r.date))}</b></span><span>Logged by <b>${esc(nm(r.by))}</b></span>${r.category?`<span>Category <b>${esc(r.category)}</b></span>`:''}<span title="Smartsheet">${r.ss_row_id?(r.src==='sheet'?'📋 From Smartsheet':'📋 On Smartsheet'):'⏳ Goes to Smartsheet within the hour'}</span></div>
+      <div class="meta"><span>Machine <b>${esc(mlabel(r))}</b></span>${r.station?`<span>Station <b>${esc(r.station)}</b></span>`:''}<span>Date <b>${esc(fdate(r.date))}</b></span><span>Logged by <b>${esc(nm(r.by))}</b></span>${r.category?`<span>Category <b>${esc(r.category)}</b></span>`:''}<span title="Smartsheet">${r.ss_row_id?(r.src==='sheet'?'📋 From Smartsheet':'📋 On Smartsheet'):'⏳ Goes to Smartsheet within 2 hours'}</span></div>
       ${r.desc?`<p class="desc">${esc(r.desc)}</p>`:''}
       ${Ph.length?`<div class="thumbs">${Ph.map(p=>`<button type="button" class="ph" data-ph="${esc(photoUrl(p))}" aria-label="Open photo"><img loading="lazy" alt="" src="${esc(photoUrl(p))}"></button>`).join('')}</div>`:''}
       ${!c&&N.length?`<div class="need"><span class="mut">Parts needed</span><ul>${N.map(p=>`<li><span class="pn">${esc(p.pn||'—')}</span> ${esc(p.name)} × ${+p.qty||1}</li>`).join('')}</ul></div>`:''}
