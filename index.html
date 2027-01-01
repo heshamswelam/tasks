@@ -285,6 +285,7 @@ async function flush(){if(flushing||!navigator.onLine)return;flushing=true;let d
   finally{flushing=false}
   if(done)toast(`Uploaded ${done} change${done>1?'s':''} made offline`);await loadAll()}
 async function submitOp(op){await idb.add(op);pending=await idb.all();applyPending();render();
+  try{const reg=await navigator.serviceWorker.ready;if(reg.sync)await reg.sync.register('outbox')}catch(e){}
   if(navigator.onLine){await flush();return (await idb.all()).length?'queued':'sent'}offline();return 'queued'}
 let reloadT=null;const reload=()=>{clearTimeout(reloadT);reloadT=setTimeout(loadAll,250)};
 function start(){
@@ -293,6 +294,7 @@ function start(){
   chan=sb.channel('all').on('postgres_changes',{event:'*',schema:'public',table:'tickets'},reload).on('postgres_changes',{event:'*',schema:'public',table:'machines'},reload).on('postgres_changes',{event:'*',schema:'public',table:'engineers'},reload)
     .subscribe(s=>{if(s==='SUBSCRIBED'){live(true,'Live');reload()}else if(s==='CHANNEL_ERROR'||s==='TIMED_OUT'||s==='CLOSED')live(false,navigator.onLine?'Reconnecting…':'Offline')});
   addEventListener('online',()=>{live(false,'Back online · updating…');flush()});
+  if(navigator.serviceWorker)navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.type==='synced'){toast(`Uploaded ${e.data.done} change${e.data.done>1?'s':''} made offline`);loadAll()}});
   addEventListener('offline',offline);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)flush()});
   addEventListener('pageshow',()=>flush());
