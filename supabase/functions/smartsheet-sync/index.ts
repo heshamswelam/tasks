@@ -3,6 +3,7 @@
 // cancel: open task deleted in the app -> row status Cancelled.
 // pull:   new rows raised by the 3 engineers -> new tasks in the app; linked rows set to Done -> task closed.
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
+import webpush from "npm:web-push@3.6.7";
 
 const SHEET = 1623380450404228;
 const API = Deno.env.get("SMARTSHEET_API") || "https://api.smartsheet.com/2.0";
@@ -122,6 +123,31 @@ async function importPhoto(id: string, url: string, name: string) {
   return { imported: path };
 }
 
+// Send a push notification about a new task to every subscribed phone.
+async function notify(id: string) {
+  const { data: t } = await sb.from("tickets").select("title,mno,mach,by_name,pr,src").eq("id", id).maybeSingle();
+  if (!t) return { skipped: "no ticket" };
+  const pub = await cfg("vapid_public"), priv = await cfg("vapid_private");
+  if (!pub || !priv) return { skipped: "no keys" };
+  webpush.setVapidDetails("mailto:tasks@heshamswelam.github.io", pub, priv);
+  const { data: subs } = await sb.from("push_subs").select("endpoint,sub");
+  const where = [t.mno ? (t.mno === "All" ? "All lines" : "Line " + t.mno) : "", t.mach || ""].filter(Boolean).join(" · ");
+  const payload = JSON.stringify({
+    title: (t.pr === "High" ? "🔴 High priority · " : "") + "New task" + (where ? " · " + where : ""),
+    body: `${t.title}\nBy ${t.by_name || "—"}${t.src === "sheet" ? " (from Smartsheet)" : ""}`,
+    url: "./",
+  });
+  let sent = 0, removed = 0;
+  for (const s of subs || []) {
+    try { await webpush.sendNotification(s.sub, payload, { TTL: 86400 }); sent++; }
+    catch (e: any) {
+      if (e?.statusCode === 404 || e?.statusCode === 410) { await sb.from("push_subs").delete().eq("endpoint", s.endpoint); removed++; }
+      else console.error("push failed", e?.statusCode, e?.body || e?.message);
+    }
+  }
+  return { sent, removed };
+}
+
 async function pull() {
   const start = Date.parse((await cfg("start")) || new Date().toISOString());
   const since = (await cfg("last_pull")) || new Date(Date.now() - 10 * 60e3).toISOString();
@@ -179,6 +205,7 @@ Deno.serve(async (req) => {
     if (!key || req.headers.get("x-sync-key") !== key) return new Response("forbidden", { status: 403 });
     let out: unknown;
     if (body.action === "import_photo") return Response.json(await importPhoto(body.id, body.url, body.name));
+    if (body.action === "notify") return Response.json(await notify(body.id));
     if (!token()) return Response.json({ error: "SMARTSHEET_TOKEN is not set yet" }, { status: 503 });
     if (body.action === "push") out = await push(body.id);
     else if (body.action === "cancel") out = await ss("PUT", `/sheets/${SHEET}/rows`, [{ id: body.row_id, cells: [{ columnId: C.status, value: "Cancelled" }] }]);

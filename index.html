@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Maintenance Tasks</title>
+<title>Task Meter</title>
 <meta name="theme-color" content="#0f3433">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Tasks">
+<meta name="apple-mobile-web-app-title" content="Task Meter">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b1e1e);--ink:light-dark(#0f3433,#e4f0ee);--mut:light-dark(#587270,#9db6b3);--line:light-dark(#d9e4e2,#22403e);--card:light-dark(#f2f7f6,#122a29);--teal:light-dark(#0f6b66,#3fb7ad);--org:#ff6a13;--bad:light-dark(#c8362b,#ff7a6e)}
@@ -150,6 +150,8 @@ form.new .w{grid-column:1/-1}form.new .h{grid-column:span 2}
 .engt .en{color:var(--teal);font-weight:700;font-size:14.5px;padding-inline-start:10px}
 .engt .rk{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--teal);color:var(--bg);font-size:11px;margin-inline-end:6px;vertical-align:1px}
 .engt .sc b{font-size:20px;color:var(--org)}.engt .sc .bar{margin:6px auto 0;max-width:70px}
+.bell{background:#ffffff14;border:1px solid #ffffff33;color:#fff;border-radius:99px;min-height:40px;padding:0 14px;font-size:13px;display:flex;gap:6px;align-items:center}
+.bell[aria-pressed=true]{background:var(--org);border-color:var(--org)}
 </style>
 </head>
 <body>
@@ -160,8 +162,9 @@ form.new .w{grid-column:1/-1}form.new .h{grid-column:span 2}
   <div class="heroin">
     <div class="brand">
       <img src="icon-192.png" alt="" width="44" height="44">
-      <div><h1>Maintenance Tasks</h1><p class="sub"><span class="live" id="live"><i></i><span id="lt">Connecting…</span></span> · Beyti lines 6–17</p></div>
+      <div><h1>Task Meter</h1><p class="sub"><span class="live" id="live"><i></i><span id="lt">Connecting…</span></span> · Beyti lines 6–17</p></div>
     </div>
+    <button id="bell" class="bell" type="button" aria-pressed="false"><span id="bellic">🔕</span><span id="bellt">Notifications off</span></button>
     <div class="kpis">
       <div class="kpi"><b id="nOpen">–</b><span>Open</span></div>
       <div class="kpi urg"><b id="nUrg">–</b><span>High</span></div>
@@ -404,6 +407,23 @@ const TABS=['open','done','parts','eng','mach'];
 function press(){for(const t of TABS)$('t-'+t).setAttribute('aria-pressed',tab===t);closing=null;render()}
 for(const t of TABS)$('t-'+t).onclick=()=>{tab=t;press()};
 $('q').addEventListener('input',render);['fs','fm','fmt','fp'].forEach(i=>$(i).addEventListener('change',render));
+// ---------- push notifications ----------
+const VAPID='BF_1pKK2C6xLe7OubtTLFBchbSW7k91DZQdRq52E8yFMSoko45WZvNXGcYg96brZNvl_xnAg2WlWhs0TiC0U3S0';
+const b64u=s=>{const p='='.repeat((4-s.length%4)%4),b=atob((s+p).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(b,c=>c.charCodeAt(0))};
+const pushOK=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+function bellUI(on){$('bell').setAttribute('aria-pressed',on);$('bellic').textContent=on?'🔔':'🔕';$('bellt').textContent=on?'Notifications on':'Notifications off'}
+async function bellInit(){if(!pushOK())return bellUI(false);try{const reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();bellUI(!!sub&&Notification.permission==='granted')}catch(e){bellUI(false)}}
+$('bell').onclick=async()=>{
+  if(!pushOK()){toast(/iPhone|iPad/.test(navigator.userAgent)?'On iPhone: add Task Meter to the Home Screen, open it from there, then tap the bell.':'This browser can’t show notifications. Open the app in Chrome.');return}
+  const b=$('bell');b.disabled=true;
+  try{const reg=await navigator.serviceWorker.ready;let sub=await reg.pushManager.getSubscription();
+    if(b.getAttribute('aria-pressed')==='true'&&sub){await sb.from('push_subs').delete().eq('endpoint',sub.endpoint);await sub.unsubscribe();bellUI(false);toast('Notifications turned off on this phone');return}
+    const perm=await Notification.requestPermission();if(perm!=='granted'){toast('Notifications are blocked. Allow them in the browser settings for this site.');return}
+    if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(VAPID)});
+    const j=sub.toJSON(),r=await sb.from('push_subs').upsert({endpoint:j.endpoint,sub:j});if(r.error)throw r.error;
+    bellUI(true);toast('You’ll get a notification when a new task is added')}
+  catch(e){toast('Could not turn on notifications: '+(e.message||e))}finally{b.disabled=false}};
+bellInit();
 start();
 }
 </script>
