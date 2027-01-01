@@ -1,5 +1,5 @@
 // Network first: the app always loads its newest version when online, and the last copy when offline.
-const C='tasks-v2';
+const C='tasks-v3';
 self.addEventListener('install',e=>self.skipWaiting());
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C).map(x=>caches.delete(x)))).then(()=>clients.claim())));
 self.addEventListener('fetch',e=>{const u=new URL(e.request.url);
