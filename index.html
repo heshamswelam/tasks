@@ -122,6 +122,7 @@ form.new .w{grid-column:1/-1}form.new .h{grid-column:span 2}
       <label>Station<input id="f-st" list="dl-st" autocomplete="off"></label>
       <label>Date<input type="date" id="f-date" required></label>
       <label>Priority<select id="f-pr"><option value="n">Normal</option><option value="u">Urgent</option></select></label>
+      <label class="w">Category<select id="f-cat" required><option value="">Choose category…</option><option>Inspection</option><option>Gemba walk</option><option>PM snag list</option><option>PM plan</option><option>Top losses</option><option>APM</option><option>Critical Stations</option><option>CIL</option></select></label>
       <label class="w">Logged by<select id="f-by" required></select></label>
       <label class="w">Details (optional)<textarea id="f-desc"></textarea></label>
       <div class="w"><div class="lbl">Spare parts needed <span class="mut" style="font-weight:400">(optional)</span></div><div id="needs" style="display:grid;gap:8px;margin-top:6px"></div><button type="button" id="addneed" style="margin-top:8px">+ Add part</button></div>
@@ -265,7 +266,7 @@ function render(){
   $('list').innerHTML='<div class="cards">'+L.map(r=>{const c=r.status==='closed',P=partsOf(r),N=arr(r.need),Ph=arr(r.photos);
     return `<article class="tk${c?' done':r.pr==='u'?' urg':''}">
       <h3>${esc(r.title)} ${!c&&r.pr==='u'?'<span class="tag">URGENT</span>':''}</h3>
-      <div class="meta"><span>Machine <b>${esc(mlabel(r))}</b></span>${r.station?`<span>Station <b>${esc(r.station)}</b></span>`:''}<span>Date <b>${esc(fdate(r.date))}</b></span><span>Logged by <b>${esc(nm(r.by))}</b></span></div>
+      <div class="meta"><span>Machine <b>${esc(mlabel(r))}</b></span>${r.station?`<span>Station <b>${esc(r.station)}</b></span>`:''}<span>Date <b>${esc(fdate(r.date))}</b></span><span>Logged by <b>${esc(nm(r.by))}</b></span>${r.category?`<span>Category <b>${esc(r.category)}</b></span>`:''}<span title="Smartsheet">${r.ss_row_id?(r.src==='sheet'?'📋 From Smartsheet':'📋 On Smartsheet'):r.ss==='error'?'⚠️ Not on Smartsheet yet':'⏳ Sending to Smartsheet…'}</span></div>
       ${r.desc?`<p class="desc">${esc(r.desc)}</p>`:''}
       ${Ph.length?`<div class="thumbs">${Ph.map(p=>`<button type="button" class="ph" data-ph="${esc(photoUrl(p))}" aria-label="Open photo"><img loading="lazy" alt="" src="${esc(photoUrl(p))}"></button>`).join('')}</div>`:''}
       ${!c&&N.length?`<div class="need"><span class="mut">Parts needed</span><ul>${N.map(p=>`<li><span class="pn">${esc(p.pn||'—')}</span> ${esc(p.name)} × ${+p.qty||1}</li>`).join('')}</ul></div>`:''}
@@ -287,8 +288,9 @@ $('f-photo').addEventListener('change',()=>{$('prev').innerHTML='';for(const f o
 $('lb').onclick=()=>{$('lb').classList.remove('open');$('lbi').removeAttribute('src')};document.addEventListener('keydown',e=>{if(e.key==='Escape')$('lb').classList.remove('open')});
 
 $('f').addEventListener('submit',async ev=>{ev.preventDefault();if(busy)return;
-  const v={title:$('f-title').value.trim(),mno:$('f-no').value.trim(),mach:$('f-mach').value.trim(),station:$('f-st').value.trim(),date:$('f-date').value,pr:$('f-pr').value,descr:$('f-desc').value.trim()};
+  const v={title:$('f-title').value.trim(),mno:$('f-no').value.trim(),mach:$('f-mach').value.trim(),station:$('f-st').value.trim(),date:$('f-date').value,pr:$('f-pr').value,descr:$('f-desc').value.trim(),category:$('f-cat').value};
   if(!v.title||!v.mno||!v.mach||!v.date){$('ferr').textContent='Fill in the problem, line, machine and date.';return}
+  if(!v.category){$('ferr').textContent='Choose a category.';return}
   v.by_name=$('f-by').value;if(!v.by_name){$('ferr').textContent='Choose who is logging this task.';return}
   v.need=readParts($('needs'));if(v.need.some(p=>!p.pn)){$('ferr').textContent='Add the part number for every part needed.';return}
   saveEng(v.by_name);const files=[...$('f-photo').files];busy=true;$('fsub').disabled=true;$('ferr').textContent='';
@@ -297,7 +299,7 @@ $('f').addEventListener('submit',async ev=>{ev.preventDefault();if(busy)return;
       const u=await sb.storage.from('photos').upload(path,b,{contentType:'image/jpeg'});if(u.error)throw u.error;v.photos.push(path)}
     $('fsub').textContent='Saving…';
     const r=await sb.from('tickets').insert(v);if(r.error)throw r.error;
-    ['f-title','f-desc','f-no','f-st','f-photo'].forEach(i=>$(i).value='');fillMach();$('f-pr').value='n';$('needs').innerHTML='';$('prev').innerHTML='';tab='open';press();toast('Task logged');note('');reload()}
+    ['f-title','f-desc','f-no','f-st','f-photo','f-cat'].forEach(i=>$(i).value='');fillMach();$('f-pr').value='n';$('needs').innerHTML='';$('prev').innerHTML='';tab='open';press();toast('Task logged');note('');reload()}
   catch(e){$('ferr').textContent='Could not save: '+(e.message||e)}finally{busy=false;$('fsub').textContent='Log task';$('fsub').disabled=false}});
 
 $('list').addEventListener('click',async ev=>{const b=ev.target.closest('button');if(!b)return;
