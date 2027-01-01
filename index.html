@@ -270,7 +270,7 @@ function render(){
       ${Ph.length?`<div class="thumbs">${Ph.map(p=>`<button type="button" class="ph" data-ph="${esc(photoUrl(p))}" aria-label="Open photo"><img loading="lazy" alt="" src="${esc(photoUrl(p))}"></button>`).join('')}</div>`:''}
       ${!c&&N.length?`<div class="need"><span class="mut">Parts needed</span><ul>${N.map(p=>`<li><span class="pn">${esc(p.pn||'—')}</span> ${esc(p.name)} × ${+p.qty||1}</li>`).join('')}</ul></div>`:''}
       ${c?`<div class="fix"><div><span class="k">Closed by</span><b>${esc(nm(r.closedBy))}</b> <span class="mut">${esc(ftime(r.closedAt))}</span></div><div><span class="k">Action taken</span>${esc(r.action)}</div><div><span class="k">Spare parts</span>${P.length?`<ul>${P.map(p=>`<li><span class="pn">${esc(p.pn||'—')}</span> ${esc(p.name)} × ${+p.qty||1}</li>`).join('')}</ul>`:'<span class="mut">None</span>'}</div></div>`:''}
-      ${closing===r.id?`<div data-slot></div>`:`<div class="row">${c?`<button data-reopen="${esc(r.id)}">Reopen</button>`:`<button class="pri" data-closebtn="${esc(r.id)}">Close task</button>`}${admin?`<button data-del="${esc(r.id)}">Delete</button>`:''}</div>`}
+      ${closing===r.id?`<div data-slot></div>`:(c?`<p class="mut" style="margin:10px 0 0">🔒 Closed tasks are locked and can’t be deleted or changed.</p>`:`<div class="row"><button class="pri" data-closebtn="${esc(r.id)}">Close task</button><button data-del="${esc(r.id)}">Delete</button></div>`)}
     </article>`}).join('')+'</div>';
   const slot=document.querySelector('[data-slot]');
   if(slot)slot.replaceWith(keep&&keep.dataset.close===closing?keep:closeForm(closing));
