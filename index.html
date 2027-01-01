@@ -176,6 +176,7 @@ form.new .w{grid-column:1/-1}form.new .h{grid-column:span 2}
 <nav class="nav" role="group" aria-label="Views"><div class="navin"><button id="t-open" aria-pressed="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span class="nl">Open</span><span class="ct" id="c-open"></span></button><button id="t-done" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.8 2.8L16.5 9.5"/></svg><span class="nl">Closed</span><span class="ct" id="c-done"></span></button><button id="t-parts" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 3l1.6 2.6 3-.6.6 3 2.6 1.6-1.6 2.4 1.6 2.4-2.6 1.6-.6 3-3-.6L12 21l-1.6-2.6-3 .6-.6-3L4.2 14.4 5.8 12 4.2 9.6 6.8 8l.6-3 3 .6z"/><circle cx="12" cy="12" r="3"/></svg><span class="nl">Parts</span></button><button id="t-eng" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c.6-3.4 3-5.5 6-5.5s5.4 2.1 6 5.5"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.6c2.6.1 4.4 2 5 5.4"/></svg><span class="nl">Engineers</span></button><button id="t-mach" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 20V10l5 3V10l5 3V10l5 3V4h3v16z"/><path d="M7 17h2M12 17h2M17 17h2"/></svg><span class="nl">Lines</span></button></div></nav>
 <main class="wrap">
   <div class="note" id="note" hidden></div>
+  <div class="note" id="iosHelp" hidden style="background:var(--card);border:1px solid var(--line)"><b>Notifications on iPhone</b><ol style="margin:6px 0 0;padding-inline-start:20px"><li>Open this page in <b>Safari</b>.</li><li>Tap the <b>Share</b> button, then <b>Add to Home Screen</b>.</li><li>Open <b>Task Meter</b> from the new icon on your Home Screen.</li><li>Tap <b>🔕 Notifications off</b> at the top and choose <b>Allow</b>.</li></ol><p class="mut" style="margin:6px 0 0">Needs iOS 16.4 or newer.</p></div>
   <details class="newtask" id="nt">
     <summary><span class="plus">+</span><span><b>Log a new task</b><small>Problem, line, machine, parts and photos</small></span></summary>
     <form class="new" id="f" novalidate>
@@ -252,18 +253,50 @@ const fail=e=>note('Could not save: '+((e&&e.message)||'check your connection an
 // ---------- data ----------
 const norm=r=>({...r,desc:r.descr,at:Date.parse(r.at),closedAt:r.closed_at?Date.parse(r.closed_at):0,by:r.by_name,closedBy:r.closed_by_name});
 const engOpts=sel=>`<option value="">Choose engineer…</option>`+engs.map(n=>`<option${n===sel?' selected':''}>${esc(n)}</option>`).join('');
+// ---------- offline: cache + outbox ----------
+const idb=(()=>{let p;const open=()=>p||(p=new Promise((res,rej)=>{const r=indexedDB.open('taskmeter',1);r.onupgradeneeded=()=>r.result.createObjectStore('outbox',{keyPath:'k',autoIncrement:true});r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}));
+  const run=async(mode,fn)=>{const db=await open();return new Promise((res,rej)=>{const t=db.transaction('outbox',mode),q=fn(t.objectStore('outbox'));t.oncomplete=()=>res(q&&q.result);t.onerror=()=>rej(t.error)})};
+  return {add:o=>run('readwrite',s=>s.add(o)),all:()=>run('readonly',s=>s.getAll()),del:k=>run('readwrite',s=>s.delete(k))}})();
+let pending=[],server=[],flushing=false;
+const isNet=e=>!navigator.onLine||e instanceof TypeError||/fetch|network|load failed|timeout|offline/i.test(String(e&&(e.message||e)));
+const uuid=()=>crypto.randomUUID?crypto.randomUUID():'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return(c==='x'?r:(r&3|8)).toString(16)});
+function applyPending(){const m=new Map(server.map(r=>[r.id,{...r}]));
+  for(const op of pending){if(op.type==='insert'){if(!m.has(op.data.id))m.set(op.data.id,norm({...op.data,at:op.data.at,photos:[]}));const r=m.get(op.data.id);r._pending=true;r._photos=(op.files||[]).length}
+    else if(op.type==='update'&&m.has(op.id)){const r=norm({...m.get(op.id),...op.patch});r._pending=true;m.set(op.id,r)}}
+  rows=[...m.values()].sort((a,b)=>b.at-a.at)}
+function saveCache(raw){try{localStorage.setItem('tm-cache',JSON.stringify(raw))}catch(e){}}
+function useData(t,m,e){server=t.map(norm);machines=(m||[]).sort((a,b)=>a.no.localeCompare(b.no,undefined,{numeric:true}));
+  engs=(e||[]).map(x=>x.name);noKpi=new Set((e||[]).filter(x=>x.kpi===false).map(x=>x.name));const cur=$('f-by').value||lastEng();$('f-by').innerHTML=engOpts(engs.includes(cur)?cur:'');applyPending();render()}
 async function loadAll(){
+  pending=await idb.all().catch(()=>[]);
+  if(!navigator.onLine){applyPending();render();return offline()}
   const [t,m,e]=await Promise.all([sb.from('tickets').select('*').order('at',{ascending:false}).limit(3000),sb.from('machines').select('*'),sb.from('engineers').select('name,sort,kpi').order('sort').order('name')]);
-  if(t.error){live(false,'Offline');note('Can’t reach the data: '+t.error.message);return}
-  rows=t.data.map(norm);machines=(m.data||[]).sort((a,b)=>a.no.localeCompare(b.no,undefined,{numeric:true}));
-  engs=(e.data||[]).map(x=>x.name);noKpi=new Set((e.data||[]).filter(x=>x.kpi===false).map(x=>x.name));const cur=$('f-by').value||lastEng();$('f-by').innerHTML=engOpts(engs.includes(cur)?cur:'');
-  live(true,'Live');render()}
+  if(t.error){applyPending();render();return isNet(t.error)?offline():note('Can’t reach the data: '+t.error.message)}
+  saveCache({t:t.data,m:m.data,e:e.data,at:Date.now()});useData(t.data,m.data,e.data);note('');
+  live(true,pending.length?`Syncing ${pending.length} change${pending.length>1?'s':''}…`:'Live')}
+function offline(){live(false,pending.length?`Offline · ${pending.length} change${pending.length>1?'s':''} waiting`:'Offline · showing saved data')}
+async function execOp(op){
+  if(op.type==='insert'){const d={...op.data,photos:[]};
+    for(let i=0;i<(op.files||[]).length;i++){const path=`${d.id}-${i}.jpg`;const u=await sb.storage.from('photos').upload(path,op.files[i],{contentType:'image/jpeg',upsert:true});if(u.error)throw u.error;d.photos.push(path)}
+    const r=await sb.from('tickets').insert(d);if(r.error&&r.error.code!=='23505')throw r.error}
+  else{const r=await sb.from('tickets').update(op.patch).eq('id',op.id);if(r.error)throw r.error}}
+async function flush(){if(flushing||!navigator.onLine)return;flushing=true;let done=0;
+  try{for(const op of await idb.all()){try{await execOp(op);await idb.del(op.k);done++}catch(e){if(isNet(e))break;await idb.del(op.k);toast('A saved change could not be uploaded: '+(e.message||e))}}}
+  finally{flushing=false}
+  if(done)toast(`Uploaded ${done} change${done>1?'s':''} made offline`);await loadAll()}
+async function submitOp(op){await idb.add(op);pending=await idb.all();applyPending();render();
+  if(navigator.onLine){await flush();return (await idb.all()).length?'queued':'sent'}offline();return 'queued'}
 let reloadT=null;const reload=()=>{clearTimeout(reloadT);reloadT=setTimeout(loadAll,250)};
-function start(){loadAll();
+function start(){
+  try{const c=JSON.parse(localStorage.getItem('tm-cache')||'null');if(c)useData(c.t||[],c.m,c.e)}catch(e){}
+  flush().then(()=>loadAll());
   chan=sb.channel('all').on('postgres_changes',{event:'*',schema:'public',table:'tickets'},reload).on('postgres_changes',{event:'*',schema:'public',table:'machines'},reload).on('postgres_changes',{event:'*',schema:'public',table:'engineers'},reload)
-    .subscribe(s=>{if(s==='SUBSCRIBED')live(true,'Live');else if(s==='CHANNEL_ERROR'||s==='TIMED_OUT'||s==='CLOSED')live(false,'Reconnecting…')});
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden)reload()});
-  setInterval(()=>{if(!document.hidden)loadAll()},60000)}
+    .subscribe(s=>{if(s==='SUBSCRIBED'){live(true,'Live');reload()}else if(s==='CHANNEL_ERROR'||s==='TIMED_OUT'||s==='CLOSED')live(false,navigator.onLine?'Reconnecting…':'Offline')});
+  addEventListener('online',()=>{live(false,'Back online · updating…');flush()});
+  addEventListener('offline',offline);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)flush()});
+  addEventListener('pageshow',()=>flush());
+  setInterval(()=>{if(!document.hidden)flush()},30000)}
 const nm=n=>n||'—';
 
 // ---------- helpers ----------
@@ -331,7 +364,7 @@ function render(){
   const keep=closing&&document.querySelector('form[data-close]');
   if(!L.length){$('list').innerHTML=`<div class="empty">${rows.length?(q||m||s?'No tasks match these filters.':tab==='open'?'No open tasks right now.':'No closed tasks yet.'):'No tasks yet. Log the first one with the form.'}</div>`;return}
   $('list').innerHTML='<div class="cards">'+L.map(r=>{const c=r.status==='closed',P=partsOf(r),N=arr(r.need),Ph=arr(r.photos);
-    const sync=r.ss_row_id?(r.src==='sheet'?'From Smartsheet':'On Smartsheet'):'Syncing to Smartsheet';
+    const sync=r._pending?'⏳ Saved on phone · waiting for internet':r.ss_row_id?(r.src==='sheet'?'From Smartsheet':'On Smartsheet'):'Goes to Smartsheet within 2 hours';
     const st=r.sheet_status||(c?'Done':'Open'),cx=st==='Cancelled',pri=isHigh(r)?'High':(r.pr==='Low'?'Low':'Medium');
     return `<article class="tk${c?' done':isHigh(r)?' urg':''}${cx?' cx':''}">
       <div class="tkh"><span class="chip ln">${esc(mlabel(r)||'—')}</span><span class="chip ${pri==='High'?'u':''}">${pri}</span><span class="chip ${c?(cx?'':'cl'):'op'}">${esc(st)}</span><span class="sync">${esc(sync)}</span></div>
@@ -339,6 +372,7 @@ function render(){
       <dl class="kv"><div><dt>Date</dt><dd>${esc(fdate(r.date))}</dd></div><div><dt>Logged by</dt><dd>${esc(nm(r.by))}</dd></div>${r.station?`<div><dt>Station</dt><dd>${esc(r.station)}</dd></div>`:''}${r.category?`<div><dt>Category</dt><dd>${esc(r.category)}</dd></div>`:''}</dl>
       ${r.req_action?`<div class="need"><span class="mut">Required action</span><div>${esc(r.req_action)}</div></div>`:''}
       ${r.desc?`<p class="desc">${esc(r.desc)}</p>`:''}
+      ${r._photos?`<p class="mut" style="margin:8px 14px 0">📷 ${r._photos} photo${r._photos>1?'s':''} will upload when online</p>`:''}
       ${Ph.length?`<div class="thumbs">${Ph.map(p=>`<button type="button" class="ph" data-ph="${esc(photoUrl(p))}" aria-label="Open photo"><img loading="lazy" alt="" src="${esc(photoUrl(p))}"></button>`).join('')}</div>`:''}
       ${N.length?`<div class="need"><span class="mut">Spare parts needed</span><ul>${N.map(p=>`<li><span class="pn">${esc(p.pn||'—')}</span> ${esc(p.name)} × ${+p.qty||1}</li>`).join('')}</ul></div>`:''}
       ${c&&cx?`<div class="fix" style="background:var(--card)"><div><span class="k">Cancelled</span>${esc(nm(r.closedBy))} <span class="mut">${esc(ftime(r.closedAt))}</span></div></div>`:''}
@@ -357,7 +391,7 @@ $('addneed').onclick=()=>addPart($('needs')).querySelector('input').focus();
 $('needs').addEventListener('click',ev=>{const b=ev.target.closest('[data-rmp]');if(b)b.closest('.prow').remove()});
 $('f').addEventListener('input',pnFill);$('list').addEventListener('input',pnFill);
 $('list').addEventListener('change',async ev=>{const t=ev.target;if(!t.matches('select[data-st]'))return;const row=rows.find(x=>x.id===t.dataset.st);
-  const r=await sb.from('tickets').update({sheet_status:t.value,...(row&&row.ss_row_id?{ss:'status_changed'}:{})}).eq('id',t.dataset.st);if(r.error)fail(r.error);else{toast('Status: '+t.value);reload()}});
+  const res=await submitOp({type:'update',id:t.dataset.st,patch:{sheet_status:t.value,...(row&&row.ss_row_id?{ss:'status_changed'}:{})}});toast('Status: '+t.value+(res==='sent'?'':' (will upload when online)'))});
 $('f-photo').addEventListener('change',()=>{$('prev').innerHTML='';for(const f of $('f-photo').files){const i=document.createElement('img');i.alt='';i.src=URL.createObjectURL(f);$('prev').appendChild(i)}});
 $('lb').onclick=()=>{$('lb').classList.remove('open');$('lbi').removeAttribute('src')};document.addEventListener('keydown',e=>{if(e.key==='Escape')$('lb').classList.remove('open')});
 
@@ -368,12 +402,12 @@ $('f').addEventListener('submit',async ev=>{ev.preventDefault();if(busy)return;
   v.by_name=$('f-by').value;if(!v.by_name){$('ferr').textContent='Choose who is logging this task.';return}
   v.need=readParts($('needs'));if(v.need.some(p=>!p.pn)){$('ferr').textContent='Add the part number for every part needed.';return}
   saveEng(v.by_name);const files=[...$('f-photo').files];busy=true;$('fsub').disabled=true;$('ferr').textContent='';
-  try{v.photos=[];
-    for(let i=0;i<files.length;i++){$('fsub').textContent=`Uploading photo ${i+1} of ${files.length}…`;const b=await shrink(files[i]);const path=`${Date.now()}-${Math.random().toString(36).slice(2,8)}.jpg`;
-      const u=await sb.storage.from('photos').upload(path,b,{contentType:'image/jpeg'});if(u.error)throw u.error;v.photos.push(path)}
+  try{v.id=uuid();v.at=new Date().toISOString();const blobs=[];
+    for(let i=0;i<files.length;i++){$('fsub').textContent=`Preparing photo ${i+1} of ${files.length}…`;blobs.push(await shrink(files[i]))}
     $('fsub').textContent='Saving…';
-    const r=await sb.from('tickets').insert(v);if(r.error)throw r.error;
-    ['f-title','f-desc','f-req','f-no','f-st','f-photo','f-cat'].forEach(i=>$(i).value='');fillMach();$('f-pr').value='Medium';$('needs').innerHTML='';$('prev').innerHTML='';tab='open';$('nt').open=false;press();toast('Task logged');note('');reload()}
+    const res=await submitOp({type:'insert',data:v,files:blobs});
+    ['f-title','f-desc','f-req','f-no','f-st','f-photo','f-cat'].forEach(i=>$(i).value='');fillMach();$('f-pr').value='Medium';$('needs').innerHTML='';$('prev').innerHTML='';tab='open';$('nt').open=false;press();
+    toast(res==='sent'?'Task logged':'No internet — task saved on this phone and will upload automatically');note('')}
   catch(e){$('ferr').textContent='Could not save: '+(e.message||e)}finally{busy=false;$('fsub').textContent='Log task';$('fsub').disabled=false}});
 
 $('list').addEventListener('click',async ev=>{const b=ev.target.closest('button');if(!b)return;
@@ -385,7 +419,7 @@ $('list').addEventListener('click',async ev=>{const b=ev.target.closest('button'
   else if(b.hasAttribute('data-rmp')){const f=b.closest('form');b.closest('.prow').remove();if(!f.querySelector('.prow'))addPart(f.querySelector('[data-parts]'))}
   else if(b.dataset.reopen){b.disabled=true;const r=await sb.from('tickets').update({status:'open',closed_by_name:null,closed_at:null,action:null,parts:[]}).eq('id',b.dataset.reopen);if(r.error){fail(r.error);b.disabled=false}else reload()}
   else if(b.dataset.cancelTask){if(b.dataset.arm!=='1'){b.dataset.arm='1';b.textContent='Sure? Tap again';setTimeout(()=>{b.dataset.arm='';b.textContent='Cancel task'},4000);return}
-    const r=await sb.from('tickets').update({status:'closed',sheet_status:'Cancelled',closed_at:new Date().toISOString(),closed_by_name:lastEng()||null}).eq('id',b.dataset.cancelTask);if(r.error)fail(r.error);else{toast('Task cancelled');reload()}}
+    const res=await submitOp({type:'update',id:b.dataset.cancelTask,patch:{status:'closed',sheet_status:'Cancelled',closed_at:new Date().toISOString(),closed_by_name:lastEng()||null}});toast(res==='sent'?'Task cancelled':'Cancelled on this phone — will upload when online')}
   else if(b.hasAttribute('data-copyp')){const U=usage(),txt=['Part number\tPart name\tTotal qty\tTimes used\tMachines\tLast used',...U.map(u=>[u.pn,u.name,u.qty,u.times,[...u.mach].join(', '),ftime(u.last).split(',')[0]].join('\t'))].join('\n');
     try{await navigator.clipboard.writeText(txt);toast('Copied — paste it into Excel')}catch(e){toast('Copy was blocked by the browser')}}
   else if(b.hasAttribute('data-addm')){const lines=$('mimp').value.split(/\r?\n/).map(l=>l.split(l.includes('\t')?'\t':',').map(x=>x.trim())).filter(c=>c[0]&&!/^machine/i.test(c[0]));
@@ -400,8 +434,9 @@ $('list').addEventListener('submit',async ev=>{const f=ev.target.closest('form[d
   if(!action){f.querySelector('[data-err]').textContent='Write the action taken.';return}
   if(parts.some(p=>!p.pn)){f.querySelector('[data-err]').textContent='Add the part number for every spare part.';return}
   const btn=f.querySelector('button[type=submit]');btn.disabled=true;
-  const r=await sb.from('tickets').update({status:'closed',sheet_status:'Done',closed_by_name:cb,closed_at:new Date().toISOString(),action,parts}).eq('id',f.dataset.close);
-  saveEng(cb);if(r.error){btn.disabled=false;f.querySelector('[data-err]').textContent='Could not save: '+r.error.message}else{closing=null;toast('Task closed');reload()}});
+  saveEng(cb);closing=null;
+  const res=await submitOp({type:'update',id:f.dataset.close,patch:{status:'closed',sheet_status:'Done',closed_by_name:cb,closed_at:new Date().toISOString(),action,parts}});
+  toast(res==='sent'?'Task marked as Done':'No internet — saved on this phone, will upload automatically')});
 
 const TABS=['open','done','parts','eng','mach'];
 function press(){for(const t of TABS)$('t-'+t).setAttribute('aria-pressed',tab===t);closing=null;render()}
@@ -414,13 +449,15 @@ const pushOK=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notific
 function bellUI(on){$('bell').setAttribute('aria-pressed',on);$('bellic').textContent=on?'🔔':'🔕';$('bellt').textContent=on?'Notifications on':'Notifications off'}
 async function bellInit(){if(!pushOK())return bellUI(false);try{const reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();bellUI(!!sub&&Notification.permission==='granted')}catch(e){bellUI(false)}}
 $('bell').onclick=async()=>{
-  if(!pushOK()){toast(/iPhone|iPad/.test(navigator.userAgent)?'On iPhone: add Task Meter to the Home Screen, open it from there, then tap the bell.':'This browser can’t show notifications. Open the app in Chrome.');return}
+  const ios=/iPhone|iPad|iPod/.test(navigator.userAgent),standalone=navigator.standalone||matchMedia('(display-mode: standalone)').matches;
+  if(ios&&!standalone){$('iosHelp').hidden=false;$('iosHelp').scrollIntoView({behavior:'smooth'});return}
+  if(!pushOK()){toast(ios?'Update your iPhone to iOS 16.4 or newer to get notifications.':'This browser can’t show notifications. Open the app in Chrome.');return}
   const b=$('bell');b.disabled=true;
   try{const reg=await navigator.serviceWorker.ready;let sub=await reg.pushManager.getSubscription();
-    if(b.getAttribute('aria-pressed')==='true'&&sub){await sb.from('push_subs').delete().eq('endpoint',sub.endpoint);await sub.unsubscribe();bellUI(false);toast('Notifications turned off on this phone');return}
+    if(b.getAttribute('aria-pressed')==='true'&&sub){await sb.rpc('remove_push_sub',{p_endpoint:sub.endpoint});await sub.unsubscribe();bellUI(false);toast('Notifications turned off on this phone');return}
     const perm=await Notification.requestPermission();if(perm!=='granted'){toast('Notifications are blocked. Allow them in the browser settings for this site.');return}
     if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(VAPID)});
-    const j=sub.toJSON(),r=await sb.from('push_subs').upsert({endpoint:j.endpoint,sub:j});if(r.error)throw r.error;
+    const r=await sb.rpc('save_push_sub',{p_sub:sub.toJSON()});if(r.error)throw r.error;
     bellUI(true);toast('You’ll get a notification when a new task is added')}
   catch(e){toast('Could not turn on notifications: '+(e.message||e))}finally{b.disabled=false}};
 bellInit();
