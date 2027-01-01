@@ -1,5 +1,5 @@
 // Task Meter service worker: works offline, always takes the newest version when online, shows push notifications.
-const C = 'tasks-v9';
+const C = 'tasks-v10';
 const SHELL = ['./', 'index.html', 'manifest.json', 'icon-192.png', 'icon-512.png', 'icon-180.png', 'badge-96.png',
   'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js'];
 
@@ -17,6 +17,7 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   // Live data and realtime always go to the network (the page keeps its own saved copy for offline use).
   if (u.hostname.endsWith('supabase.co') && !u.pathname.startsWith('/storage/v1/object/public/')) return;
+  if (u.hostname.endsWith('firebaseio.com')) return;
   if (u.origin === location.origin) {
     // App files: newest from the network, saved copy when offline or slow.
     e.respondWith(new Promise(resolve => {

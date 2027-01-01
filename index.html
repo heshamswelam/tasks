@@ -152,6 +152,11 @@ form.new .w{grid-column:1/-1}form.new .h{grid-column:span 2}
 .engt .sc b{font-size:20px;color:var(--org)}.engt .sc .bar{margin:6px auto 0;max-width:70px}
 .bell{background:#ffffff14;border:1px solid #ffffff33;color:#fff;border-radius:99px;min-height:40px;padding:0 14px;font-size:13px;display:flex;gap:6px;align-items:center}
 .bell[aria-pressed=true]{background:var(--org);border-color:var(--org)}
+.sh{grid-column:1/-1;font-size:12.5px;margin-top:-2px}.sh:empty{display:none}
+.sb{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:99px;margin-top:4px}
+.sb.ok{background:color-mix(in oklab,var(--teal) 16%,var(--bg));color:var(--teal)}.sb.out{background:color-mix(in oklab,var(--bad) 14%,var(--bg));color:var(--bad)}
+.sb.lo{background:color-mix(in oklab,var(--org) 16%,var(--bg));color:var(--org)}.sb.no{background:var(--card);color:var(--mut)}
+.sl{font-size:12px;font-weight:600;color:var(--teal);white-space:nowrap}
 </style>
 </head>
 <body>
@@ -290,7 +295,7 @@ async function submitOp(op){await idb.add(op);pending=await idb.all();applyPendi
 let reloadT=null;const reload=()=>{clearTimeout(reloadT);reloadT=setTimeout(loadAll,250)};
 function start(){
   try{const c=JSON.parse(localStorage.getItem('tm-cache')||'null');if(c)useData(c.t||[],c.m,c.e)}catch(e){}
-  flush().then(()=>loadAll());
+  flush().then(()=>loadAll());loadStock();setInterval(()=>{if(!document.hidden)loadStock()},300000);
   chan=sb.channel('all').on('postgres_changes',{event:'*',schema:'public',table:'tickets'},reload).on('postgres_changes',{event:'*',schema:'public',table:'machines'},reload).on('postgres_changes',{event:'*',schema:'public',table:'engineers'},reload)
     .subscribe(s=>{if(s==='SUBSCRIBED'){live(true,'Live');reload()}else if(s==='CHANNEL_ERROR'||s==='TIMED_OUT'||s==='CLOSED')live(false,navigator.onLine?'Reconnecting…':'Offline')});
   addEventListener('online',()=>{live(false,'Back online · updating…');flush()});
@@ -312,20 +317,40 @@ function usage(){const m=$('fm').value,s=$('fs').value,q=$('q').value.trim().toL
       u.qty+=+p.qty||1;u.times++;u.mach.add((r.mno?'L'+r.mno+' ':'')+(r.mach||''));if(r.closedAt>u.last){u.last=r.closedAt;if(p.name)u.name=p.name}}
   return Object.values(U).filter(u=>!q||(u.pn+' '+u.name).toLowerCase().includes(q)).sort((a,b)=>b.qty-a.qty)}
 function addPart(c,p){const d=document.createElement('div');d.className='prow';
-  d.innerHTML=`<label>Part number<input data-pn list="dl-pn" autocomplete="off" class="pn"></label><label>Part name<input data-nm autocomplete="off"></label><label>Qty<input data-q type="number" min="1" value="1" inputmode="numeric"></label><button type="button" data-rmp aria-label="Remove part">×</button>`;
+  d.innerHTML=`<label>Part number<input data-pn list="dl-pn" autocomplete="off" class="pn"></label><label>Part name<input data-nm autocomplete="off"></label><label>Qty<input data-q type="number" min="1" value="1" inputmode="numeric"></label><button type="button" data-rmp aria-label="Remove part">×</button><div data-sh class="sh"></div>`;
   if(p){d.querySelector('[data-pn]').value=p.pn||'';d.querySelector('[data-nm]').value=p.name||'';d.querySelector('[data-q]').value=p.qty||1}
-  c.appendChild(d);return d}
+  c.appendChild(d);if(p&&p.pn)pnHint(d.querySelector('[data-pn]'));return d}
 const readParts=c=>[...c.querySelectorAll('.prow')].map(d=>({pn:d.querySelector('[data-pn]').value.trim(),name:d.querySelector('[data-nm]').value.trim(),qty:Math.max(1,parseInt(d.querySelector('[data-q]').value)||1)})).filter(p=>p.pn||p.name);
-function pnFill(ev){const t=ev.target;if(!t.matches('[data-pn]'))return;const v=t.value.trim();const r=rows.flatMap(x=>[...partsOf(x),...arr(x.need)]).find(p=>p.pn&&p.pn===v);const n=t.closest('.prow').querySelector('[data-nm]');if(r&&!n.value)n.value=r.name||''}
+function pnFill(ev){const t=ev.target;if(!t.matches('[data-pn]'))return;pnHint(t);const v=t.value.trim();const r=rows.flatMap(x=>[...partsOf(x),...arr(x.need)]).find(p=>p.pn&&p.pn===v);const n=t.closest('.prow').querySelector('[data-nm]');if(r&&!n.value)n.value=r.name||''}
 function closeForm(id){const w=document.createElement('div');
   w.innerHTML=`<form class="close" data-close="${esc(id)}"><label>Done by<select name="cb" required>${engOpts(lastEng())}</select></label><label>Action taken<textarea name="act" required placeholder="e.g. Replaced bearing and realigned shaft"></textarea></label>
   <div class="lbl">Spare parts installed <span class="mut" style="font-weight:400">(leave empty if none)</span></div>
   <div data-parts style="display:grid;gap:8px"></div><button type="button" data-addp style="justify-self:start">+ Add another part</button>
+  <p class="mut" style="margin:0">Taking parts from the store? Issue them (صرف) in Electrical Stock with the “Open in stock” link next to each part.</p>
   <div class="err" data-err></div><div class="row" style="margin:0"><button class="pri" type="submit">Mark as Done</button><button type="button" data-cancel>Cancel</button></div></form>`;
   const f=w.firstElementChild,c=f.querySelector('[data-parts]'),t=rows.find(r=>r.id===id),N=t?arr(t.need):[];
   if(N.length)N.forEach(p=>addPart(c,p));else addPart(c);return f}
 async function shrink(file){try{const b=await createImageBitmap(file),k=Math.min(1,1600/Math.max(b.width,b.height)),c=document.createElement('canvas');c.width=Math.round(b.width*k);c.height=Math.round(b.height*k);c.getContext('2d').drawImage(b,0,0,c.width,c.height);return await new Promise(r=>c.toBlob(x=>r(x||file),'image/jpeg',.82))}catch(e){return file}}
 const photoUrl=p=>sb.storage.from('photos').getPublicUrl(p).data.publicUrl;
+
+// ---------- Electrical Stock link ----------
+const STOCK_APP='/Electrical-STOCK/',FB='https://eletrical-stock-default-rtdb.firebaseio.com';
+let ST=null;
+const npn=p=>String(p||'').replace(/[\s.\-]/g,'').toUpperCase();
+async function loadStock(){try{
+  const d=await (await fetch(STOCK_APP+'stock.json',{cache:'no-cache'})).json(),meta=d[0],by=new Map();
+  for(const i of d.slice(1)){const it={p:i.p,n:i.n,bin:i.bin||'',s:+i.s||0,s2:+i.s2||0,rfi:+i.rfi||0};for(const k of [i.p,i.alt,i.mat,i.sig])if(k&&!by.has(npn(k)))by.set(npn(k),it)}
+  try{const q=await (await fetch(`${FB}/issues.json?orderBy=%22base%22&equalTo=${encodeURIComponent(JSON.stringify(meta.id))}`,{cache:'no-store'})).json();
+    for(const x of Object.values(q||{})){if(!x||String(x.part).includes('|')||!['s','s2','rfi'].includes(x.loc))continue;const it=by.get(npn(x.part));if(it)it[x.loc]=Math.max(0,it[x.loc]-(+x.qty||0))}}catch(e){}
+  ST={meta,by};render();document.querySelectorAll('.prow [data-pn]').forEach(i=>pnHint(i))}catch(e){}}
+const stockOf=pn=>ST&&pn?ST.by.get(npn(pn))||null:null;
+const stQty=it=>it.s+it.s2;
+function stockBadge(pn){if(!ST||!pn)return'';const it=stockOf(pn);if(!it)return'<span class="sb no">Not in Electrical Stock</span>';const q=stQty(it);
+  return q>0?`<span class="sb ok">✓ In stock ${q}${it.bin?' · '+esc(it.bin):''}</span>`:it.rfi>0?`<span class="sb lo">0 in store · ${it.rfi} in RFI</span>`:'<span class="sb out">✗ Out of stock</span>'}
+const stockLink=pn=>`<a class="sl" href="${STOCK_APP}?q=${encodeURIComponent(pn)}" target="_blank" rel="noopener">Open in stock ↗</a>`;
+function pnHint(inp){const row=inp.closest('.prow');if(!row)return;let h=row.querySelector('[data-sh]');if(!h)return;const v=inp.value.trim();
+  h.innerHTML=v?stockBadge(v)+(stockOf(v)?' '+stockLink(stockOf(v).p):''):'';
+  const it=stockOf(v),n=row.querySelector('[data-nm]');if(it&&n&&!n.value)n.value=it.n}
 
 // ---------- render ----------
 function render(){
@@ -355,7 +380,7 @@ function render(){
 
   if(tab==='parts'){const U=usage(),max=U[0]?U[0].qty:1;
     $('list').innerHTML=U.length?`<div class="row" style="margin:0 0 10px;justify-content:space-between;align-items:center"><span class="mut">${U.length} part numbers · ${U.reduce((a,u)=>a+u.qty,0)} pieces installed</span><button data-copyp>Copy table for Excel</button></div>
-      <div class="scroll"><table class="stack"><thead><tr><th>Part number</th><th>Part name</th><th class="num">Total qty</th><th class="num">Times used</th><th>Machines</th><th>Last used</th></tr></thead><tbody>${U.map(u=>`<tr><td class="pn"><b>${esc(u.pn||'—')}</b></td><td>${esc(u.name)}</td><td class="num"><b>${u.qty}</b><div class="bar"><i style="width:${u.qty/max*100}%"></i></div></td><td class="num">${u.times}</td><td>${esc([...u.mach].join(', '))}</td><td class="num">${esc(ftime(u.last).split(',')[0])}</td></tr>`).join('')}</tbody></table></div>`
+      <div class="scroll"><table class="stack"><thead><tr><th>Part number</th><th>Part name</th><th class="num">Total qty</th><th class="num">Times used</th><th>In stock now</th><th>Machines</th><th>Last used</th></tr></thead><tbody>${U.map(u=>`<tr><td class="pn"><b>${esc(u.pn||'—')}</b></td><td>${esc(u.name)}</td><td class="num"><b>${u.qty}</b><div class="bar"><i style="width:${u.qty/max*100}%"></i></div></td><td class="num">${u.times}</td><td>${u.pn?stockBadge(u.pn):''}</td><td>${esc([...u.mach].join(', '))}</td><td class="num">${esc(ftime(u.last).split(',')[0])}</td></tr>`).join('')}</tbody></table></div>`
       :'<div class="empty">No spare parts recorded for this period yet. Parts are counted when someone closes a task.</div>';return}
 
   if(tab==='mach'){const oc={},tot={};open.forEach(r=>{const k=r.mno+'|'+r.mach;oc[k]=(oc[k]||0)+1;tot[r.mno]=(tot[r.mno]||0)+1});
@@ -376,7 +401,7 @@ function render(){
       ${r.desc?`<p class="desc">${esc(r.desc)}</p>`:''}
       ${r._photos?`<p class="mut" style="margin:8px 14px 0">📷 ${r._photos} photo${r._photos>1?'s':''} will upload when online</p>`:''}
       ${Ph.length?`<div class="thumbs">${Ph.map(p=>`<button type="button" class="ph" data-ph="${esc(photoUrl(p))}" aria-label="Open photo"><img loading="lazy" alt="" src="${esc(photoUrl(p))}"></button>`).join('')}</div>`:''}
-      ${N.length?`<div class="need"><span class="mut">Spare parts needed</span><ul>${N.map(p=>`<li><span class="pn">${esc(p.pn||'—')}</span> ${esc(p.name)} × ${+p.qty||1}</li>`).join('')}</ul></div>`:''}
+      ${N.length?`<div class="need"><span class="mut">Spare parts needed</span><ul>${N.map(p=>`<li><span class="pn">${esc(p.pn||'—')}</span> ${esc(p.name)} × ${+p.qty||1}${!c&&p.pn?`<br>${stockBadge(p.pn)} ${stockOf(p.pn)?stockLink(stockOf(p.pn).p):''}`:''}</li>`).join('')}</ul></div>`:''}
       ${c&&cx?`<div class="fix" style="background:var(--card)"><div><span class="k">Cancelled</span>${esc(nm(r.closedBy))} <span class="mut">${esc(ftime(r.closedAt))}</span></div></div>`:''}
       ${c&&!cx?`<div class="fix"><div><span class="k">Done by</span><b>${esc(nm(r.closedBy))}</b> <span class="mut">${esc(ftime(r.closedAt))}</span></div><div><span class="k">Action taken</span>${esc(r.action||'—')}</div><div><span class="k">Parts installed</span>${P.length?`<ul>${P.map(p=>`<li><span class="pn">${esc(p.pn||'—')}</span> ${esc(p.name)} × ${+p.qty||1}</li>`).join('')}</ul>`:'<span class="mut">None</span>'}</div></div>`:''}
       ${closing===r.id?`<div data-slot></div>`:(c?`<p class="lock">🔒 ${cx?'Cancelled':'Done'} tasks are locked.</p>`:`<div class="row"><select data-st="${esc(r.id)}" aria-label="Status" style="width:auto;flex:1 1 180px">${STATUSES.map(x=>`<option${x===st?' selected':''}>${x}</option>`).join('')}</select><button class="pri" data-closebtn="${esc(r.id)}">Done</button><button data-cancel-task="${esc(r.id)}">Cancel task</button></div>`)}
@@ -403,13 +428,14 @@ $('f').addEventListener('submit',async ev=>{ev.preventDefault();if(busy)return;
   if(!v.category){$('ferr').textContent='Choose a category.';return}
   v.by_name=$('f-by').value;if(!v.by_name){$('ferr').textContent='Choose who is logging this task.';return}
   v.need=readParts($('needs'));if(v.need.some(p=>!p.pn)){$('ferr').textContent='Add the part number for every part needed.';return}
+  const missing=v.need.filter(p=>{const it=stockOf(p.pn);return it&&stQty(it)<(+p.qty||1)});if(missing.length)v.sheet_status='Waiting for spare parts';
   saveEng(v.by_name);const files=[...$('f-photo').files];busy=true;$('fsub').disabled=true;$('ferr').textContent='';
   try{v.id=uuid();v.at=new Date().toISOString();const blobs=[];
     for(let i=0;i<files.length;i++){$('fsub').textContent=`Preparing photo ${i+1} of ${files.length}…`;blobs.push(await shrink(files[i]))}
     $('fsub').textContent='Saving…';
     const res=await submitOp({type:'insert',data:v,files:blobs});
     ['f-title','f-desc','f-req','f-no','f-st','f-photo','f-cat'].forEach(i=>$(i).value='');fillMach();$('f-pr').value='Medium';$('needs').innerHTML='';$('prev').innerHTML='';tab='open';$('nt').open=false;press();
-    toast(res==='sent'?'Task logged':'No internet — task saved on this phone and will upload automatically');note('')}
+    toast((res==='sent'?'Task logged':'No internet — task saved on this phone and will upload automatically')+(missing.length?` · status set to Waiting for spare parts (${missing.map(p=>p.pn).join(', ')} not in stock)`:''));note('')}
   catch(e){$('ferr').textContent='Could not save: '+(e.message||e)}finally{busy=false;$('fsub').textContent='Log task';$('fsub').disabled=false}});
 
 $('list').addEventListener('click',async ev=>{const b=ev.target.closest('button');if(!b)return;
