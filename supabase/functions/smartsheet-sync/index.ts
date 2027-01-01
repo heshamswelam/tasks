@@ -102,6 +102,26 @@ async function push(id: string) {
   return { skipped: "nothing to do" };
 }
 
+// Copy one Smartsheet image attachment (temporary signed URL) into the photos bucket and add it to the task.
+async function importPhoto(id: string, url: string, name: string) {
+  if (!/^https:\/\//.test(url || "")) throw new Error("bad url");
+  const { data: t } = await sb.from("tickets").select("photos,ss_row_id").eq("id", id).maybeSingle();
+  if (!t) return { skipped: "no ticket" };
+  const safe = String(name || "photo").replace(/[^A-Za-z0-9._-]+/g, "_").slice(-80);
+  const path = `ss/${t.ss_row_id || id}-${safe}`;
+  if ((t.photos || []).includes(path)) return { skipped: "already imported" };
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`download ${r.status}`);
+  const type = r.headers.get("content-type") || "";
+  const buf = new Uint8Array(await r.arrayBuffer());
+  if (!type.startsWith("image/") && !/\.(jpe?g|png|gif|webp|heic)$/i.test(safe)) return { skipped: "not an image" };
+  if (buf.byteLength > 15 * 1024 * 1024) return { skipped: "too large" };
+  const up = await sb.storage.from("photos").upload(path, buf, { contentType: type.startsWith("image/") ? type : "image/jpeg", upsert: true });
+  if (up.error) throw up.error;
+  await sb.from("tickets").update({ photos: [...(t.photos || []), path] }).eq("id", id);
+  return { imported: path };
+}
+
 async function pull() {
   const start = Date.parse((await cfg("start")) || new Date().toISOString());
   const since = (await cfg("last_pull")) || new Date(Date.now() - 10 * 60e3).toISOString();
@@ -157,8 +177,9 @@ Deno.serve(async (req) => {
     body = await req.json().catch(() => ({}));
     const key = await cfg("sync_key");
     if (!key || req.headers.get("x-sync-key") !== key) return new Response("forbidden", { status: 403 });
-    if (!token()) return Response.json({ error: "SMARTSHEET_TOKEN is not set yet" }, { status: 503 });
     let out: unknown;
+    if (body.action === "import_photo") return Response.json(await importPhoto(body.id, body.url, body.name));
+    if (!token()) return Response.json({ error: "SMARTSHEET_TOKEN is not set yet" }, { status: 503 });
     if (body.action === "push") out = await push(body.id);
     else if (body.action === "cancel") out = await ss("PUT", `/sheets/${SHEET}/rows`, [{ id: body.row_id, cells: [{ columnId: C.status, value: "Cancelled" }] }]);
     else if (body.action === "pull") out = await pull();
