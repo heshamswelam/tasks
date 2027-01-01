@@ -117,8 +117,8 @@ form.new .w{grid-column:1/-1}form.new .h{grid-column:span 2}
     <h2 style="font-size:22px;margin-bottom:12px">Log a task or problem</h2>
     <form class="new" id="f" novalidate>
       <label class="w">Problem / task<input id="f-title" required autocomplete="off" placeholder="e.g. Loud noise from spindle motor"></label>
-      <label>Machine no.<input id="f-no" list="dl-no" required autocomplete="off"></label>
-      <label class="h">Machine name<input id="f-mach" list="dl-mach" required autocomplete="off"></label>
+      <label>Line<select id="f-no" required></select></label>
+      <label class="h">Machine<select id="f-mach" required><option value="">Choose line first</option></select></label>
       <label>Station<input id="f-st" list="dl-st" autocomplete="off"></label>
       <label>Date<input type="date" id="f-date" required></label>
       <label>Priority<select id="f-pr"><option value="n">Normal</option><option value="u">Urgent</option></select></label>
@@ -134,12 +134,13 @@ form.new .w{grid-column:1/-1}form.new .h{grid-column:span 2}
   </div>
   <div>
     <div class="tabs" role="group" aria-label="View">
-      <button id="t-open" aria-pressed="true">Open</button><button id="t-done" aria-pressed="false">Closed</button><button id="t-parts" aria-pressed="false">Parts usage</button><button id="t-eng" aria-pressed="false">Engineers</button><button id="t-mach" aria-pressed="false">Machines</button>
+      <button id="t-open" aria-pressed="true">Open</button><button id="t-done" aria-pressed="false">Closed</button><button id="t-parts" aria-pressed="false">Parts usage</button><button id="t-eng" aria-pressed="false">Engineers</button><button id="t-mach" aria-pressed="false">Lines</button>
     </div>
     <div class="flt" id="flt">
       <input id="q" placeholder="Search problem, action, part number…" aria-label="Search">
       <select id="fs" aria-label="Station"></select>
-      <select id="fm" aria-label="Machine"></select>
+      <select id="fm" aria-label="Line"></select>
+      <select id="fmt" aria-label="Machine"></select>
       <select id="fp" aria-label="Period" hidden><option value="all">All time</option><option value="y">This year</option><option value="m">This month</option><option value="30">Last 30 days</option></select>
     </div>
     <div id="list"><div class="empty">Loading tasks…</div></div>
@@ -166,7 +167,10 @@ const fdate=s=>{if(!s)return '';const [y,m,d]=String(s).split('-');return `${+d}
 const ftime=ms=>{if(!ms)return '';const d=new Date(ms);return `${d.getDate()} ${MON[d.getMonth()]} ${d.getFullYear()}, ${pad(d.getHours())}:${pad(d.getMinutes())}`};
 const arr=x=>Array.isArray(x)?x:[];
 const partsOf=r=>arr(r.parts);
-const mlabel=r=>[r.mno,r.mach].filter(Boolean).join(' · ');
+const mlabel=r=>[r.mno?'Line '+r.mno:'',r.mach].filter(Boolean).join(' · ');
+const LINES=Array.from({length:12},(_,i)=>String(i+6));
+const ALLM=['Filler','Buffer','FT','Straw','Cap','Tray','Shrink'];
+const machinesFor=l=>(+l>=12&&+l<=14)?['Filler','Buffer','FT','Cap','Tray','Shrink']:['Filler','Buffer','FT','Straw','Tray','Shrink'];
 const uniq=a=>[...new Set(a.filter(Boolean))].sort((x,y)=>String(x).localeCompare(String(y),undefined,{numeric:true}));
 
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(()=>{});
@@ -201,11 +205,11 @@ const nm=n=>n||'—';
 function fillSel(id,vals,all){const v=$(id).value;$(id).innerHTML=`<option value="">${all}</option>`+vals.map(x=>`<option value="${esc(x[0])}"${x[0]===v?' selected':''}>${esc(x[1])}</option>`).join('')}
 function inPeriod(ms){const p=$('fp').value;if(p==='all')return true;if(!ms)return false;const d=new Date(ms),n=new Date();
   if(p==='y')return d.getFullYear()===n.getFullYear();if(p==='m')return d.getFullYear()===n.getFullYear()&&d.getMonth()===n.getMonth();return n-d<=30*864e5}
-const matchM=(r,m,s)=>(!m||r.mno===m||(!r.mno&&r.mach===m))&&(!s||r.station===s);
+const matchM=(r,m,s)=>{const t=$('fmt').value;return (!m||r.mno===m)&&(!t||r.mach===t)&&(!s||r.station===s)};
 function usage(){const m=$('fm').value,s=$('fs').value,q=$('q').value.trim().toLowerCase(),U={};
   for(const r of rows)if(r.status==='closed'&&inPeriod(r.closedAt)&&matchM(r,m,s))
     for(const p of partsOf(r)){const k=(p.pn||p.name||'').trim();if(!k)continue;const u=U[k]||(U[k]={pn:p.pn||'',name:p.name||'',qty:0,times:0,mach:new Set(),last:0});
-      u.qty+=+p.qty||1;u.times++;u.mach.add(r.mno||r.mach);if(r.closedAt>u.last){u.last=r.closedAt;if(p.name)u.name=p.name}}
+      u.qty+=+p.qty||1;u.times++;u.mach.add((r.mno?'L'+r.mno+' ':'')+(r.mach||''));if(r.closedAt>u.last){u.last=r.closedAt;if(p.name)u.name=p.name}}
   return Object.values(U).filter(u=>!q||(u.pn+' '+u.name).toLowerCase().includes(q)).sort((a,b)=>b.qty-a.qty)}
 function addPart(c,p){const d=document.createElement('div');d.className='prow';
   d.innerHTML=`<label>Part number<input data-pn list="dl-pn" autocomplete="off" class="pn"></label><label>Part name<input data-nm autocomplete="off"></label><label>Qty<input data-q type="number" min="1" value="1" inputmode="numeric"></label><button type="button" data-rmp aria-label="Remove part">×</button>`;
@@ -235,7 +239,7 @@ function render(){
   const pk={};for(const r of rows)for(const p of [...arr(r.need),...partsOf(r)])if(p.pn)pk[p.pn]=p.name||pk[p.pn]||'';
   $('dl-pn').innerHTML=Object.keys(pk).sort().map(k=>`<option value="${esc(k)}">${esc(pk[k])}</option>`).join('');
   fillSel('fs',allSt.map(s=>[s,s]),'All stations');
-  fillSel('fm',[...machines.map(m=>[m.no,`${m.no} · ${m.name}`]),...uniq(rows.map(r=>r.mno||r.mach)).filter(k=>!machines.some(m=>m.no===k)).map(k=>[k,k])],'All machines');
+  fillSel('fm',LINES.map(l=>[l,'Line '+l]),'All lines');fillSel('fmt',ALLM.map(x=>[x,x]),'All machines');
   $('flt').hidden=tab==='mach'||tab==='team';$('fp').hidden=tab!=='parts'&&tab!=='eng';$('q').hidden=tab==='eng';
   const q=$('q').value.trim().toLowerCase(),m=$('fm').value,s=$('fs').value;
 
@@ -251,9 +255,8 @@ function render(){
       <div class="scroll"><table class="stack"><thead><tr><th>Part number</th><th>Part name</th><th class="num">Total qty</th><th class="num">Times used</th><th>Machines</th><th>Last used</th></tr></thead><tbody>${U.map(u=>`<tr><td class="pn"><b>${esc(u.pn||'—')}</b></td><td>${esc(u.name)}</td><td class="num"><b>${u.qty}</b><div class="bar"><i style="width:${u.qty/max*100}%"></i></div></td><td class="num">${u.times}</td><td>${esc([...u.mach].join(', '))}</td><td class="num">${esc(ftime(u.last).split(',')[0])}</td></tr>`).join('')}</tbody></table></div>`
       :'<div class="empty">No spare parts recorded for this period yet. Parts are counted when someone closes a task.</div>';return}
 
-  if(tab==='mach'){const oc={};open.forEach(r=>{const k=r.mno||r.mach;oc[k]=(oc[k]||0)+1});
-    $('list').innerHTML=`${machines.length?`<div class="scroll"><table class="stack"><thead><tr><th>Machine no.</th><th>Machine name</th><th>Station</th><th class="num">Open tasks</th>${admin?'<th></th>':''}</tr></thead><tbody>${machines.map(x=>`<tr><td class="pn"><b>${esc(x.no)}</b></td><td>${esc(x.name)}</td><td>${esc(x.station)}</td><td class="num">${oc[x.no]||0}</td>${admin?`<td><button data-rmm="${esc(x.no)}" style="min-height:36px">Remove</button></td>`:''}</tr>`).join('')}</tbody></table></div>`:'<div class="empty">No machines added yet.</div>'}
-      ${admin?`<div class="close" style="margin-top:16px"><label>Add machines — one per line: <span class="pn">Machine no, Machine name, Station</span><textarea id="mimp" style="direction:ltr" placeholder="M-01, CNC Lathe, Station A&#10;M-02, Hydraulic Press, Station B"></textarea></label><div class="row" style="margin:0"><button class="pri" data-addm>Add to list</button></div><span class="mut">Paste straight from Excel (3 columns). A machine number already in the list gets updated.</span></div>`:'<p class="mut">Only an admin can change the machine list.</p>'}`;return}
+  if(tab==='mach'){const oc={},tot={};open.forEach(r=>{const k=r.mno+'|'+r.mach;oc[k]=(oc[k]||0)+1;tot[r.mno]=(tot[r.mno]||0)+1});
+    $('list').innerHTML=`<p class="mut" style="margin-top:0">Open tasks on each machine, by line. Tap a number to see those tasks.</p><div class="scroll"><table><thead><tr><th>Line</th>${ALLM.map(m=>`<th class="num">${m}</th>`).join('')}<th class="num">Total</th></tr></thead><tbody>${LINES.map(l=>`<tr><td><b>Line ${l}</b></td>${ALLM.map(m=>{if(!machinesFor(l).includes(m))return '<td class="num mut">–</td>';const n=oc[l+'|'+m]||0;return `<td class="num">${n?`<button data-go="${l}|${m}" style="min-height:34px;padding:0 10px;background:color-mix(in oklab,var(--org) 22%,var(--bg));border-color:var(--org)">${n}</button>`:'<span class="mut">0</span>'}</td>`}).join('')}<td class="num"><b>${tot[l]||0}</b></td></tr>`).join('')}</tbody></table></div>`;return}
 
   const L=(tab==='open'?open:done).filter(r=>matchM(r,m,s)&&(!q||[r.title,r.desc,r.mach,r.mno,r.station,r.action,...partsOf(r).flatMap(p=>[p.pn,p.name]),...arr(r.need).flatMap(p=>[p.pn,p.name])].join(' ').toLowerCase().includes(q)));
   if(tab==='open')L.sort((a,b)=>(a.pr==='u'?0:1)-(b.pr==='u'?0:1)||b.at-a.at);else L.sort((a,b)=>(b.closedAt||0)-(a.closedAt||0));
@@ -274,8 +277,9 @@ function render(){
 }
 
 // ---------- actions ----------
-$('f-no').addEventListener('input',()=>{const x=machines.find(m=>m.no.toLowerCase()===$('f-no').value.trim().toLowerCase());if(x){$('f-mach').value=x.name;$('f-st').value=x.station||''}});
-$('f-mach').addEventListener('input',()=>{const xs=machines.filter(m=>m.name===$('f-mach').value.trim());if(xs.length===1&&!$('f-no').value){$('f-no').value=xs[0].no;$('f-st').value=xs[0].station||''}});
+$('f-no').innerHTML='<option value="">Choose line…</option>'+LINES.map(l=>`<option value="${l}">Line ${l}</option>`).join('');
+function fillMach(){const l=$('f-no').value,cur=$('f-mach').value;$('f-mach').innerHTML=l?'<option value="">Choose machine…</option>'+machinesFor(l).map(m=>`<option${m===cur?' selected':''}>${m}</option>`).join(''):'<option value="">Choose line first</option>'}
+$('f-no').addEventListener('change',fillMach);
 $('addneed').onclick=()=>addPart($('needs')).querySelector('input').focus();
 $('needs').addEventListener('click',ev=>{const b=ev.target.closest('[data-rmp]');if(b)b.closest('.prow').remove()});
 $('f').addEventListener('input',pnFill);$('list').addEventListener('input',pnFill);
@@ -284,7 +288,7 @@ $('lb').onclick=()=>{$('lb').classList.remove('open');$('lbi').removeAttribute('
 
 $('f').addEventListener('submit',async ev=>{ev.preventDefault();if(busy)return;
   const v={title:$('f-title').value.trim(),mno:$('f-no').value.trim(),mach:$('f-mach').value.trim(),station:$('f-st').value.trim(),date:$('f-date').value,pr:$('f-pr').value,descr:$('f-desc').value.trim()};
-  if(!v.title||!v.mno||!v.mach||!v.date){$('ferr').textContent='Fill in the problem, machine number, machine name and date.';return}
+  if(!v.title||!v.mno||!v.mach||!v.date){$('ferr').textContent='Fill in the problem, line, machine and date.';return}
   v.by_name=$('f-by').value;if(!v.by_name){$('ferr').textContent='Choose who is logging this task.';return}
   v.need=readParts($('needs'));if(v.need.some(p=>!p.pn)){$('ferr').textContent='Add the part number for every part needed.';return}
   saveEng(v.by_name);const files=[...$('f-photo').files];busy=true;$('fsub').disabled=true;$('ferr').textContent='';
@@ -293,12 +297,13 @@ $('f').addEventListener('submit',async ev=>{ev.preventDefault();if(busy)return;
       const u=await sb.storage.from('photos').upload(path,b,{contentType:'image/jpeg'});if(u.error)throw u.error;v.photos.push(path)}
     $('fsub').textContent='Saving…';
     const r=await sb.from('tickets').insert(v);if(r.error)throw r.error;
-    ['f-title','f-desc','f-no','f-mach','f-st','f-photo'].forEach(i=>$(i).value='');$('f-pr').value='n';$('needs').innerHTML='';$('prev').innerHTML='';tab='open';press();toast('Task logged');note('');reload()}
+    ['f-title','f-desc','f-no','f-st','f-photo'].forEach(i=>$(i).value='');fillMach();$('f-pr').value='n';$('needs').innerHTML='';$('prev').innerHTML='';tab='open';press();toast('Task logged');note('');reload()}
   catch(e){$('ferr').textContent='Could not save: '+(e.message||e)}finally{busy=false;$('fsub').textContent='Log task';$('fsub').disabled=false}});
 
 $('list').addEventListener('click',async ev=>{const b=ev.target.closest('button');if(!b)return;
   if(b.dataset.closebtn){closing=b.dataset.closebtn;render();const t=document.querySelector('form[data-close] textarea');t&&t.focus()}
   else if(b.hasAttribute('data-cancel')){closing=null;render()}
+  else if(b.dataset.go){const [l,m]=b.dataset.go.split('|');tab='open';$('fm').value=l;press();$('fmt').value=m;render()}
   else if(b.dataset.ph){$('lbi').src=b.dataset.ph;$('lb').classList.add('open')}
   else if(b.hasAttribute('data-addp')){addPart(b.closest('form').querySelector('[data-parts]')).querySelector('input').focus()}
   else if(b.hasAttribute('data-rmp')){const f=b.closest('form');b.closest('.prow').remove();if(!f.querySelector('.prow'))addPart(f.querySelector('[data-parts]'))}
@@ -325,7 +330,7 @@ $('list').addEventListener('submit',async ev=>{const f=ev.target.closest('form[d
 const TABS=['open','done','parts','eng','mach'];
 function press(){for(const t of TABS)$('t-'+t).setAttribute('aria-pressed',tab===t);closing=null;render()}
 for(const t of TABS)$('t-'+t).onclick=()=>{tab=t;press()};
-$('q').addEventListener('input',render);['fs','fm','fp'].forEach(i=>$(i).addEventListener('change',render));
+$('q').addEventListener('input',render);['fs','fm','fmt','fp'].forEach(i=>$(i).addEventListener('change',render));
 start();
 }
 </script>
