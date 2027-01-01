@@ -121,7 +121,7 @@ form.new .w{grid-column:1/-1}form.new .h{grid-column:span 2}
 .flt{margin:0 0 14px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.flt input{grid-column:1/-1}.flt select{width:100%;font-size:14px;padding:8px}.flt select[hidden],.flt input[hidden]{display:none}
 .cards{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr))}
 .tk{border:1px solid var(--line);border-top:4px solid var(--org);border-inline-start-width:1px;border-radius:14px;padding:0;background:var(--bg);box-shadow:0 1px 3px #0000000f;display:flex;flex-direction:column}
-.tk.urg{border-top-color:var(--bad)}.tk.done{border-top-color:var(--teal);background:var(--bg)}
+.tk.urg{border-top-color:var(--bad)}.tk.done{border-top-color:var(--teal);background:var(--bg)}.tk.cx{border-top-color:var(--mut);opacity:.85}
 .tkh{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:12px 14px 0}
 .chip{font-size:12px;font-weight:600;padding:3px 9px;border-radius:99px;background:var(--card);border:1px solid var(--line);white-space:nowrap}
 .chip.ln{background:var(--ink);color:var(--bg);border-color:var(--ink)}
@@ -156,7 +156,7 @@ form.new .w{grid-column:1/-1}form.new .h{grid-column:span 2}
     </div>
     <div class="kpis">
       <div class="kpi"><b id="nOpen">–</b><span>Open</span></div>
-      <div class="kpi urg"><b id="nUrg">–</b><span>Urgent</span></div>
+      <div class="kpi urg"><b id="nUrg">–</b><span>High</span></div>
       <div class="kpi ok"><b id="nDone">–</b><span>Closed</span></div>
       <div class="kpi"><b id="nParts">–</b><span>Parts used</span></div>
     </div>
@@ -173,10 +173,11 @@ form.new .w{grid-column:1/-1}form.new .h{grid-column:span 2}
       <label class="h">Machine<select id="f-mach" required><option value="">Choose line first</option></select></label>
       <label>Station<input id="f-st" list="dl-st" autocomplete="off"></label>
       <label>Date<input type="date" id="f-date" required></label>
-      <label>Priority<select id="f-pr"><option value="n">Normal</option><option value="u">Urgent</option></select></label>
+      <label>Priority<select id="f-pr"><option>High</option><option selected>Medium</option><option>Low</option></select></label>
       <label class="w">Category<select id="f-cat" required><option value="">Choose category…</option><option>Inspection</option><option>Gemba walk</option><option>PM snag list</option><option>PM plan</option><option>Top losses</option><option>APM</option><option>Critical Stations</option><option>CIL</option></select></label>
       <label class="w">Logged by<select id="f-by" required></select></label>
-      <label class="w">Details (optional)<textarea id="f-desc"></textarea></label>
+      <label class="w">Required action <span class="mut" style="font-weight:400">(optional)</span><textarea id="f-req" style="min-height:60px"></textarea></label>
+      <label class="w">Notes <span class="mut" style="font-weight:400">(optional)</span><textarea id="f-desc" style="min-height:60px"></textarea></label>
       <div class="w"><div class="lbl">Spare parts needed <span class="mut" style="font-weight:400">(optional)</span></div><div id="needs" style="display:grid;gap:8px;margin-top:6px"></div><button type="button" id="addneed" style="margin-top:8px">+ Add part</button></div>
       <label class="w">Photos of the problem <span class="mut" style="font-weight:400">(optional)</span><input type="file" id="f-photo" accept="image/*" multiple></label>
       <div class="thumbs w" id="prev"></div>
@@ -215,10 +216,15 @@ const fdate=s=>{if(!s)return '';const [y,m,d]=String(s).split('-');return `${+d}
 const ftime=ms=>{if(!ms)return '';const d=new Date(ms);return `${d.getDate()} ${MON[d.getMonth()]} ${d.getFullYear()}, ${pad(d.getHours())}:${pad(d.getMinutes())}`};
 const arr=x=>Array.isArray(x)?x:[];
 const partsOf=r=>arr(r.parts);
-const mlabel=r=>[r.mno?'Line '+r.mno:'',r.mach].filter(Boolean).join(' · ');
-const LINES=Array.from({length:12},(_,i)=>String(i+6));
-const ALLM=['Filler','Buffer','FT','Straw','Cap','Tray','Shrink'];
-const machinesFor=l=>(+l>=12&&+l<=14)?['Filler','Buffer','FT','Cap','Tray','Shrink']:['Filler','Buffer','FT','Straw','Tray','Shrink'];
+const mlabel=r=>[r.mno?(r.mno==='All'?'All lines':'Line '+r.mno):'',r.mach?SHORT(r.mach):''].filter(Boolean).join(' · ');
+const LINES=[...Array.from({length:12},(_,i)=>String(i+6)),'All'];
+const EXTRA=['CAM','Conveyor','Other (Details in Notes)'];
+const ALLM=['Filler','Buffer','FT','Straw App.','Cap App.','Traypacker','Shrink',...EXTRA];
+const SHORT=m=>m==='Other (Details in Notes)'?'Other':m;
+const machinesFor=l=>l==='All'?ALLM:[...((+l>=12&&+l<=14)?['Filler','Buffer','FT','Cap App.','Traypacker','Shrink']:['Filler','Buffer','FT','Straw App.','Traypacker','Shrink']),...EXTRA];
+const STATUSES=['Open','In Progress','Under Supervision','Waiting for spare parts'];
+const isDone=r=>r.status==='closed'&&(r.sheet_status||'Done')==='Done';
+const isHigh=r=>r.pr==='High'||r.pr==='u';
 const uniq=a=>[...new Set(a.filter(Boolean))].sort((x,y)=>String(x).localeCompare(String(y),undefined,{numeric:true}));
 
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(()=>{});
@@ -255,7 +261,7 @@ function inPeriod(ms){const p=$('fp').value;if(p==='all')return true;if(!ms)retu
   if(p==='y')return d.getFullYear()===n.getFullYear();if(p==='m')return d.getFullYear()===n.getFullYear()&&d.getMonth()===n.getMonth();return n-d<=30*864e5}
 const matchM=(r,m,s)=>{const t=$('fmt').value;return (!m||r.mno===m)&&(!t||r.mach===t)&&(!s||r.station===s)};
 function usage(){const m=$('fm').value,s=$('fs').value,q=$('q').value.trim().toLowerCase(),U={};
-  for(const r of rows)if(r.status==='closed'&&inPeriod(r.closedAt)&&matchM(r,m,s))
+  for(const r of rows)if(isDone(r)&&inPeriod(r.closedAt)&&matchM(r,m,s))
     for(const p of partsOf(r)){const k=(p.pn||p.name||'').trim();if(!k)continue;const u=U[k]||(U[k]={pn:p.pn||'',name:p.name||'',qty:0,times:0,mach:new Set(),last:0});
       u.qty+=+p.qty||1;u.times++;u.mach.add((r.mno?'L'+r.mno+' ':'')+(r.mach||''));if(r.closedAt>u.last){u.last=r.closedAt;if(p.name)u.name=p.name}}
   return Object.values(U).filter(u=>!q||(u.pn+' '+u.name).toLowerCase().includes(q)).sort((a,b)=>b.qty-a.qty)}
@@ -266,10 +272,10 @@ function addPart(c,p){const d=document.createElement('div');d.className='prow';
 const readParts=c=>[...c.querySelectorAll('.prow')].map(d=>({pn:d.querySelector('[data-pn]').value.trim(),name:d.querySelector('[data-nm]').value.trim(),qty:Math.max(1,parseInt(d.querySelector('[data-q]').value)||1)})).filter(p=>p.pn||p.name);
 function pnFill(ev){const t=ev.target;if(!t.matches('[data-pn]'))return;const v=t.value.trim();const r=rows.flatMap(x=>[...partsOf(x),...arr(x.need)]).find(p=>p.pn&&p.pn===v);const n=t.closest('.prow').querySelector('[data-nm]');if(r&&!n.value)n.value=r.name||''}
 function closeForm(id){const w=document.createElement('div');
-  w.innerHTML=`<form class="close" data-close="${esc(id)}"><label>Closed by<select name="cb" required>${engOpts(lastEng())}</select></label><label>Action taken<textarea name="act" required placeholder="e.g. Replaced bearing and realigned shaft"></textarea></label>
+  w.innerHTML=`<form class="close" data-close="${esc(id)}"><label>Done by<select name="cb" required>${engOpts(lastEng())}</select></label><label>Action taken<textarea name="act" required placeholder="e.g. Replaced bearing and realigned shaft"></textarea></label>
   <div class="lbl">Spare parts installed <span class="mut" style="font-weight:400">(leave empty if none)</span></div>
   <div data-parts style="display:grid;gap:8px"></div><button type="button" data-addp style="justify-self:start">+ Add another part</button>
-  <div class="err" data-err></div><div class="row" style="margin:0"><button class="pri" type="submit">Close task</button><button type="button" data-cancel>Cancel</button></div></form>`;
+  <div class="err" data-err></div><div class="row" style="margin:0"><button class="pri" type="submit">Mark as Done</button><button type="button" data-cancel>Cancel</button></div></form>`;
   const f=w.firstElementChild,c=f.querySelector('[data-parts]'),t=rows.find(r=>r.id===id),N=t?arr(t.need):[];
   if(N.length)N.forEach(p=>addPart(c,p));else addPart(c);return f}
 async function shrink(file){try{const b=await createImageBitmap(file),k=Math.min(1,1600/Math.max(b.width,b.height)),c=document.createElement('canvas');c.width=Math.round(b.width*k);c.height=Math.round(b.height*k);c.getContext('2d').drawImage(b,0,0,c.width,c.height);return await new Promise(r=>c.toBlob(x=>r(x||file),'image/jpeg',.82))}catch(e){return file}}
@@ -278,8 +284,8 @@ const photoUrl=p=>sb.storage.from('photos').getPublicUrl(p).data.publicUrl;
 // ---------- render ----------
 function render(){
   const open=rows.filter(r=>r.status!=='closed'),done=rows.filter(r=>r.status==='closed');
-  $('nOpen').textContent=open.length;$('nDone').textContent=done.length;$('nUrg').textContent=open.filter(r=>r.pr==='u').length;
-  $('nParts').textContent=done.reduce((s,r)=>s+partsOf(r).reduce((a,p)=>a+(+p.qty||1),0),0);
+  $('nOpen').textContent=open.length;$('nDone').textContent=done.filter(isDone).length;$('nUrg').textContent=open.filter(isHigh).length;
+  $('nParts').textContent=done.filter(isDone).reduce((s,r)=>s+partsOf(r).reduce((a,p)=>a+(+p.qty||1),0),0);
   $('c-open').textContent=open.length||'';$('c-done').textContent='';
   const allNo=uniq([...machines.map(m=>m.no),...rows.map(r=>r.mno)]),allSt=uniq([...machines.map(m=>m.station),...rows.map(r=>r.station)]),allName=uniq([...machines.map(m=>m.name),...rows.map(r=>r.mach)]);
   $('dl-no').innerHTML=machines.map(m=>`<option value="${esc(m.no)}">${esc(m.name)}${m.station?' — '+esc(m.station):''}</option>`).join('')+allNo.filter(n=>!machines.some(m=>m.no===n)).map(n=>`<option value="${esc(n)}">`).join('');
@@ -287,15 +293,15 @@ function render(){
   const pk={};for(const r of rows)for(const p of [...arr(r.need),...partsOf(r)])if(p.pn)pk[p.pn]=p.name||pk[p.pn]||'';
   $('dl-pn').innerHTML=Object.keys(pk).sort().map(k=>`<option value="${esc(k)}">${esc(pk[k])}</option>`).join('');
   fillSel('fs',allSt.map(s=>[s,s]),'All stations');
-  fillSel('fm',LINES.map(l=>[l,'Line '+l]),'All lines');fillSel('fmt',ALLM.map(x=>[x,x]),'All machines');
+  fillSel('fm',LINES.map(l=>[l,l==='All'?'Line: All':'Line '+l]),'All lines');fillSel('fmt',ALLM.map(x=>[x,SHORT(x)]),'All machines');
   $('flt').hidden=tab==='mach'||tab==='team';$('fp').hidden=tab!=='parts'&&tab!=='eng';$('q').hidden=tab==='eng';
   const q=$('q').value.trim().toLowerCase(),m=$('fm').value,s=$('fs').value;
 
   if(tab==='eng'){const E={},Z={id:'',log:0,cl:0,op:0,hrs:0,hn:0,pcs:0,urg:0},g=id=>(noKpi.has(id)||!engs.includes(id))?{...Z}:E[id]||(E[id]={...Z,id});
     for(const r of rows.filter(r=>matchM(r,m,s))){if(r.by&&inPeriod(r.at)){g(r.by).log++;if(r.status!=='closed')g(r.by).op++}
-      if(r.status==='closed'&&r.closedBy&&inPeriod(r.closedAt)){const e=g(r.closedBy);e.cl++;if(r.pr==='u')e.urg++;if(r.at&&r.closedAt>r.at){e.hrs+=(r.closedAt-r.at)/36e5;e.hn++}e.pcs+=partsOf(r).reduce((a,p)=>a+(+p.qty||1),0)}}
+      if(isDone(r)&&r.closedBy&&inPeriod(r.closedAt)){const e=g(r.closedBy);e.cl++;if(isHigh(r))e.urg++;if(r.at&&r.closedAt>r.at){e.hrs+=(r.closedAt-r.at)/36e5;e.hn++}e.pcs+=partsOf(r).reduce((a,p)=>a+(+p.qty||1),0)}}
     const L=Object.values(E).sort((a,b)=>b.cl-a.cl||b.log-a.log),mx=Math.max(1,...L.map(e=>e.cl)),dur=h=>h<1?Math.round(h*60)+' min':h<48?(Math.round(h*10)/10)+' h':(Math.round(h/24*10)/10)+' days';
-    $('list').innerHTML=L.length?`<div class="scroll"><table class="stack"><thead><tr><th>Engineer</th><th class="num">Tasks closed</th><th class="num">Urgent closed</th><th class="num">Tasks logged</th><th class="num">Still open (logged)</th><th class="num">Avg time to close</th><th class="num">Parts installed</th></tr></thead><tbody>${L.map((e,i)=>`<tr><td><b>${i+1}.</b> ${esc(nm(e.id))}</td><td class="num"><b>${e.cl}</b><div class="bar"><i style="width:${e.cl/mx*100}%;background:var(--teal)"></i></div></td><td class="num">${e.urg}</td><td class="num">${e.log}</td><td class="num">${e.op}</td><td class="num">${e.hn?dur(e.hrs/e.hn):'—'}</td><td class="num">${e.pcs}</td></tr>`).join('')}</tbody></table></div><p class="mut">Time to close runs from when the task was logged to when it was closed. Tasks count toward whoever closed them.</p>`
+    $('list').innerHTML=L.length?`<div class="scroll"><table class="stack"><thead><tr><th>Engineer</th><th class="num">Tasks closed</th><th class="num">High priority closed</th><th class="num">Tasks logged</th><th class="num">Still open (logged)</th><th class="num">Avg time to close</th><th class="num">Parts installed</th></tr></thead><tbody>${L.map((e,i)=>`<tr><td><b>${i+1}.</b> ${esc(nm(e.id))}</td><td class="num"><b>${e.cl}</b><div class="bar"><i style="width:${e.cl/mx*100}%;background:var(--teal)"></i></div></td><td class="num">${e.urg}</td><td class="num">${e.log}</td><td class="num">${e.op}</td><td class="num">${e.hn?dur(e.hrs/e.hn):'—'}</td><td class="num">${e.pcs}</td></tr>`).join('')}</tbody></table></div><p class="mut">Time to close runs from when the task was logged to when it was closed. Tasks count toward whoever closed them.</p>`
       :'<div class="empty">No tasks in this period yet.</div>';return}
 
   if(tab==='parts'){const U=usage(),max=U[0]?U[0].qty:1;
@@ -304,23 +310,26 @@ function render(){
       :'<div class="empty">No spare parts recorded for this period yet. Parts are counted when someone closes a task.</div>';return}
 
   if(tab==='mach'){const oc={},tot={};open.forEach(r=>{const k=r.mno+'|'+r.mach;oc[k]=(oc[k]||0)+1;tot[r.mno]=(tot[r.mno]||0)+1});
-    $('list').innerHTML=`<p class="mut" style="margin-top:0">Open tasks on each machine, by line. Tap a number to see those tasks.</p><div class="scroll"><table><thead><tr><th>Line</th>${ALLM.map(m=>`<th class="num">${m}</th>`).join('')}<th class="num">Total</th></tr></thead><tbody>${LINES.map(l=>`<tr><td><b>Line ${l}</b></td>${ALLM.map(m=>{if(!machinesFor(l).includes(m))return '<td class="num mut">–</td>';const n=oc[l+'|'+m]||0;return `<td class="num">${n?`<button data-go="${l}|${m}" style="min-height:34px;padding:0 10px;background:color-mix(in oklab,var(--org) 22%,var(--bg));border-color:var(--org)">${n}</button>`:'<span class="mut">0</span>'}</td>`}).join('')}<td class="num"><b>${tot[l]||0}</b></td></tr>`).join('')}</tbody></table></div>`;return}
+    $('list').innerHTML=`<p class="mut" style="margin-top:0">Open tasks on each machine, by line. Tap a number to see those tasks.</p><div class="scroll"><table><thead><tr><th>Line</th>${ALLM.map(m=>`<th class="num">${SHORT(m)}</th>`).join('')}<th class="num">Total</th></tr></thead><tbody>${LINES.map(l=>`<tr><td><b>Line ${l}</b></td>${ALLM.map(m=>{if(!machinesFor(l).includes(m))return '<td class="num mut">–</td>';const n=oc[l+'|'+m]||0;return `<td class="num">${n?`<button data-go="${l}|${m}" style="min-height:34px;padding:0 10px;background:color-mix(in oklab,var(--org) 22%,var(--bg));border-color:var(--org)">${n}</button>`:'<span class="mut">0</span>'}</td>`}).join('')}<td class="num"><b>${tot[l]||0}</b></td></tr>`).join('')}</tbody></table></div>`;return}
 
   const L=(tab==='open'?open:done).filter(r=>matchM(r,m,s)&&(!q||[r.title,r.desc,r.mach,r.mno,r.station,r.action,...partsOf(r).flatMap(p=>[p.pn,p.name]),...arr(r.need).flatMap(p=>[p.pn,p.name])].join(' ').toLowerCase().includes(q)));
-  if(tab==='open')L.sort((a,b)=>(a.pr==='u'?0:1)-(b.pr==='u'?0:1)||b.at-a.at);else L.sort((a,b)=>(b.closedAt||0)-(a.closedAt||0));
+  if(tab==='open')L.sort((a,b)=>(isHigh(a)?0:1)-(isHigh(b)?0:1)||b.at-a.at);else L.sort((a,b)=>(b.closedAt||0)-(a.closedAt||0));
   const keep=closing&&document.querySelector('form[data-close]');
   if(!L.length){$('list').innerHTML=`<div class="empty">${rows.length?(q||m||s?'No tasks match these filters.':tab==='open'?'No open tasks right now.':'No closed tasks yet.'):'No tasks yet. Log the first one with the form.'}</div>`;return}
   $('list').innerHTML='<div class="cards">'+L.map(r=>{const c=r.status==='closed',P=partsOf(r),N=arr(r.need),Ph=arr(r.photos);
     const sync=r.ss_row_id?(r.src==='sheet'?'From Smartsheet':'On Smartsheet'):'Syncing to Smartsheet';
-    return `<article class="tk${c?' done':r.pr==='u'?' urg':''}">
-      <div class="tkh"><span class="chip ln">${esc(mlabel(r)||'—')}</span>${!c&&r.pr==='u'?'<span class="chip u">Urgent</span>':''}<span class="chip ${c?'cl':'op'}">${c?'Closed':'Open'}</span><span class="sync">${esc(sync)}</span></div>
+    const st=r.sheet_status||(c?'Done':'Open'),cx=st==='Cancelled',pri=isHigh(r)?'High':(r.pr==='Low'?'Low':'Medium');
+    return `<article class="tk${c?' done':isHigh(r)?' urg':''}${cx?' cx':''}">
+      <div class="tkh"><span class="chip ln">${esc(mlabel(r)||'—')}</span><span class="chip ${pri==='High'?'u':''}">${pri}</span><span class="chip ${c?(cx?'':'cl'):'op'}">${esc(st)}</span><span class="sync">${esc(sync)}</span></div>
       <h3 class="issue"><small>Problem</small>${esc(r.title)}</h3>
       <dl class="kv"><div><dt>Date</dt><dd>${esc(fdate(r.date))}</dd></div><div><dt>Logged by</dt><dd>${esc(nm(r.by))}</dd></div>${r.station?`<div><dt>Station</dt><dd>${esc(r.station)}</dd></div>`:''}${r.category?`<div><dt>Category</dt><dd>${esc(r.category)}</dd></div>`:''}</dl>
+      ${r.req_action?`<div class="need"><span class="mut">Required action</span><div>${esc(r.req_action)}</div></div>`:''}
       ${r.desc?`<p class="desc">${esc(r.desc)}</p>`:''}
       ${Ph.length?`<div class="thumbs">${Ph.map(p=>`<button type="button" class="ph" data-ph="${esc(photoUrl(p))}" aria-label="Open photo"><img loading="lazy" alt="" src="${esc(photoUrl(p))}"></button>`).join('')}</div>`:''}
       ${N.length?`<div class="need"><span class="mut">Spare parts needed</span><ul>${N.map(p=>`<li><span class="pn">${esc(p.pn||'—')}</span> ${esc(p.name)} × ${+p.qty||1}</li>`).join('')}</ul></div>`:''}
-      ${c?`<div class="fix"><div><span class="k">Closed by</span><b>${esc(nm(r.closedBy))}</b> <span class="mut">${esc(ftime(r.closedAt))}</span></div><div><span class="k">Action taken</span>${esc(r.action||'—')}</div><div><span class="k">Parts installed</span>${P.length?`<ul>${P.map(p=>`<li><span class="pn">${esc(p.pn||'—')}</span> ${esc(p.name)} × ${+p.qty||1}</li>`).join('')}</ul>`:'<span class="mut">None</span>'}</div></div>`:''}
-      ${closing===r.id?`<div data-slot></div>`:(c?`<p class="lock">🔒 Closed tasks are locked.</p>`:`<div class="row"><button class="pri" data-closebtn="${esc(r.id)}">Close task</button><button data-del="${esc(r.id)}">Delete</button></div>`)}
+      ${c&&cx?`<div class="fix" style="background:var(--card)"><div><span class="k">Cancelled</span>${esc(nm(r.closedBy))} <span class="mut">${esc(ftime(r.closedAt))}</span></div></div>`:''}
+      ${c&&!cx?`<div class="fix"><div><span class="k">Done by</span><b>${esc(nm(r.closedBy))}</b> <span class="mut">${esc(ftime(r.closedAt))}</span></div><div><span class="k">Action taken</span>${esc(r.action||'—')}</div><div><span class="k">Parts installed</span>${P.length?`<ul>${P.map(p=>`<li><span class="pn">${esc(p.pn||'—')}</span> ${esc(p.name)} × ${+p.qty||1}</li>`).join('')}</ul>`:'<span class="mut">None</span>'}</div></div>`:''}
+      ${closing===r.id?`<div data-slot></div>`:(c?`<p class="lock">🔒 ${cx?'Cancelled':'Done'} tasks are locked.</p>`:`<div class="row"><select data-st="${esc(r.id)}" aria-label="Status" style="width:auto;flex:1 1 180px">${STATUSES.map(x=>`<option${x===st?' selected':''}>${x}</option>`).join('')}</select><button class="pri" data-closebtn="${esc(r.id)}">Done</button><button data-cancel-task="${esc(r.id)}">Cancel task</button></div>`)}
     </article>`}).join('')+'</div>';
   const slot=document.querySelector('[data-slot]');
   if(slot)slot.replaceWith(keep&&keep.dataset.close===closing?keep:closeForm(closing));
@@ -333,11 +342,13 @@ $('f-no').addEventListener('change',fillMach);
 $('addneed').onclick=()=>addPart($('needs')).querySelector('input').focus();
 $('needs').addEventListener('click',ev=>{const b=ev.target.closest('[data-rmp]');if(b)b.closest('.prow').remove()});
 $('f').addEventListener('input',pnFill);$('list').addEventListener('input',pnFill);
+$('list').addEventListener('change',async ev=>{const t=ev.target;if(!t.matches('select[data-st]'))return;const row=rows.find(x=>x.id===t.dataset.st);
+  const r=await sb.from('tickets').update({sheet_status:t.value,...(row&&row.ss_row_id?{ss:'status_changed'}:{})}).eq('id',t.dataset.st);if(r.error)fail(r.error);else{toast('Status: '+t.value);reload()}});
 $('f-photo').addEventListener('change',()=>{$('prev').innerHTML='';for(const f of $('f-photo').files){const i=document.createElement('img');i.alt='';i.src=URL.createObjectURL(f);$('prev').appendChild(i)}});
 $('lb').onclick=()=>{$('lb').classList.remove('open');$('lbi').removeAttribute('src')};document.addEventListener('keydown',e=>{if(e.key==='Escape')$('lb').classList.remove('open')});
 
 $('f').addEventListener('submit',async ev=>{ev.preventDefault();if(busy)return;
-  const v={title:$('f-title').value.trim(),mno:$('f-no').value.trim(),mach:$('f-mach').value.trim(),station:$('f-st').value.trim(),date:$('f-date').value,pr:$('f-pr').value,descr:$('f-desc').value.trim(),category:$('f-cat').value};
+  const v={title:$('f-title').value.trim(),mno:$('f-no').value.trim(),mach:$('f-mach').value.trim(),station:$('f-st').value.trim(),date:$('f-date').value,pr:$('f-pr').value,descr:$('f-desc').value.trim(),req_action:$('f-req').value.trim()||null,category:$('f-cat').value,sheet_status:'Open'};
   if(!v.title||!v.mno||!v.mach||!v.date){$('ferr').textContent='Fill in the problem, line, machine and date.';return}
   if(!v.category){$('ferr').textContent='Choose a category.';return}
   v.by_name=$('f-by').value;if(!v.by_name){$('ferr').textContent='Choose who is logging this task.';return}
@@ -348,7 +359,7 @@ $('f').addEventListener('submit',async ev=>{ev.preventDefault();if(busy)return;
       const u=await sb.storage.from('photos').upload(path,b,{contentType:'image/jpeg'});if(u.error)throw u.error;v.photos.push(path)}
     $('fsub').textContent='Saving…';
     const r=await sb.from('tickets').insert(v);if(r.error)throw r.error;
-    ['f-title','f-desc','f-no','f-st','f-photo','f-cat'].forEach(i=>$(i).value='');fillMach();$('f-pr').value='n';$('needs').innerHTML='';$('prev').innerHTML='';tab='open';$('nt').open=false;press();toast('Task logged');note('');reload()}
+    ['f-title','f-desc','f-req','f-no','f-st','f-photo','f-cat'].forEach(i=>$(i).value='');fillMach();$('f-pr').value='Medium';$('needs').innerHTML='';$('prev').innerHTML='';tab='open';$('nt').open=false;press();toast('Task logged');note('');reload()}
   catch(e){$('ferr').textContent='Could not save: '+(e.message||e)}finally{busy=false;$('fsub').textContent='Log task';$('fsub').disabled=false}});
 
 $('list').addEventListener('click',async ev=>{const b=ev.target.closest('button');if(!b)return;
@@ -359,8 +370,8 @@ $('list').addEventListener('click',async ev=>{const b=ev.target.closest('button'
   else if(b.hasAttribute('data-addp')){addPart(b.closest('form').querySelector('[data-parts]')).querySelector('input').focus()}
   else if(b.hasAttribute('data-rmp')){const f=b.closest('form');b.closest('.prow').remove();if(!f.querySelector('.prow'))addPart(f.querySelector('[data-parts]'))}
   else if(b.dataset.reopen){b.disabled=true;const r=await sb.from('tickets').update({status:'open',closed_by_name:null,closed_at:null,action:null,parts:[]}).eq('id',b.dataset.reopen);if(r.error){fail(r.error);b.disabled=false}else reload()}
-  else if(b.dataset.del){if(b.dataset.arm!=='1'){b.dataset.arm='1';b.textContent='Sure? Tap again';setTimeout(()=>{b.dataset.arm='';b.textContent='Delete'},4000);return}
-    const r=await sb.from('tickets').delete().eq('id',b.dataset.del);if(r.error)fail(r.error);else{toast('Task deleted');reload()}}
+  else if(b.dataset.cancelTask){if(b.dataset.arm!=='1'){b.dataset.arm='1';b.textContent='Sure? Tap again';setTimeout(()=>{b.dataset.arm='';b.textContent='Cancel task'},4000);return}
+    const r=await sb.from('tickets').update({status:'closed',sheet_status:'Cancelled',closed_at:new Date().toISOString(),closed_by_name:lastEng()||null}).eq('id',b.dataset.cancelTask);if(r.error)fail(r.error);else{toast('Task cancelled');reload()}}
   else if(b.hasAttribute('data-copyp')){const U=usage(),txt=['Part number\tPart name\tTotal qty\tTimes used\tMachines\tLast used',...U.map(u=>[u.pn,u.name,u.qty,u.times,[...u.mach].join(', '),ftime(u.last).split(',')[0]].join('\t'))].join('\n');
     try{await navigator.clipboard.writeText(txt);toast('Copied — paste it into Excel')}catch(e){toast('Copy was blocked by the browser')}}
   else if(b.hasAttribute('data-addm')){const lines=$('mimp').value.split(/\r?\n/).map(l=>l.split(l.includes('\t')?'\t':',').map(x=>x.trim())).filter(c=>c[0]&&!/^machine/i.test(c[0]));
@@ -371,11 +382,11 @@ $('list').addEventListener('click',async ev=>{const b=ev.target.closest('button'
 });
 $('list').addEventListener('submit',async ev=>{const f=ev.target.closest('form[data-close]');if(!f)return;ev.preventDefault();
   const action=f.act.value.trim(),parts=readParts(f),cb=f.cb.value;
-  if(!cb){f.querySelector('[data-err]').textContent='Choose who closed this task.';return}
+  if(!cb){f.querySelector('[data-err]').textContent='Choose who did this task.';return}
   if(!action){f.querySelector('[data-err]').textContent='Write the action taken.';return}
   if(parts.some(p=>!p.pn)){f.querySelector('[data-err]').textContent='Add the part number for every spare part.';return}
   const btn=f.querySelector('button[type=submit]');btn.disabled=true;
-  const r=await sb.from('tickets').update({status:'closed',closed_by_name:cb,closed_at:new Date().toISOString(),action,parts}).eq('id',f.dataset.close);
+  const r=await sb.from('tickets').update({status:'closed',sheet_status:'Done',closed_by_name:cb,closed_at:new Date().toISOString(),action,parts}).eq('id',f.dataset.close);
   saveEng(cb);if(r.error){btn.disabled=false;f.querySelector('[data-err]').textContent='Could not save: '+r.error.message}else{closing=null;toast('Task closed');reload()}});
 
 const TABS=['open','done','parts','eng','mach'];
