@@ -291,7 +291,7 @@ function render(){
   $('flt').hidden=tab==='mach'||tab==='team';$('fp').hidden=tab!=='parts'&&tab!=='eng';$('q').hidden=tab==='eng';
   const q=$('q').value.trim().toLowerCase(),m=$('fm').value,s=$('fs').value;
 
-  if(tab==='eng'){const E={},Z={id:'',log:0,cl:0,op:0,hrs:0,hn:0,pcs:0,urg:0},g=id=>noKpi.has(id)?{...Z}:E[id]||(E[id]={...Z,id});
+  if(tab==='eng'){const E={},Z={id:'',log:0,cl:0,op:0,hrs:0,hn:0,pcs:0,urg:0},g=id=>(noKpi.has(id)||!engs.includes(id))?{...Z}:E[id]||(E[id]={...Z,id});
     for(const r of rows.filter(r=>matchM(r,m,s))){if(r.by&&inPeriod(r.at)){g(r.by).log++;if(r.status!=='closed')g(r.by).op++}
       if(r.status==='closed'&&r.closedBy&&inPeriod(r.closedAt)){const e=g(r.closedBy);e.cl++;if(r.pr==='u')e.urg++;if(r.at&&r.closedAt>r.at){e.hrs+=(r.closedAt-r.at)/36e5;e.hn++}e.pcs+=partsOf(r).reduce((a,p)=>a+(+p.qty||1),0)}}
     const L=Object.values(E).sort((a,b)=>b.cl-a.cl||b.log-a.log),mx=Math.max(1,...L.map(e=>e.cl)),dur=h=>h<1?Math.round(h*60)+' min':h<48?(Math.round(h*10)/10)+' h':(Math.round(h/24*10)/10)+' days';
