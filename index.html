@@ -142,6 +142,14 @@ form.new .w{grid-column:1/-1}form.new .h{grid-column:span 2}
 .tk .row{margin:12px 14px 14px}
 .tk .lock{margin:10px 14px 14px;font-size:12.5px;color:var(--mut)}
 .tk form.close{margin:12px 14px 14px}
+.engt{width:100%;border-collapse:separate;border-spacing:0 8px;font-size:15px}
+.engt th{text-align:center;font-size:11.5px;color:var(--mut);border:0;padding:4px 2px}
+.engt th:first-child{text-align:start}
+.engt td{text-align:center;font-variant-numeric:tabular-nums;font-weight:600;font-size:16px;background:var(--card);border:0;padding:12px 3px;vertical-align:middle}
+.engt td:first-child{border-radius:12px 0 0 12px;text-align:start}.engt td:last-child{border-radius:0 12px 12px 0}
+.engt .en{color:var(--teal);font-weight:700;font-size:14.5px;padding-inline-start:10px}
+.engt .rk{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--teal);color:var(--bg);font-size:11px;margin-inline-end:6px;vertical-align:1px}
+.engt .sc b{font-size:20px;color:var(--org)}.engt .sc .bar{margin:6px auto 0;max-width:70px}
 </style>
 </head>
 <body>
@@ -297,13 +305,15 @@ function render(){
   $('flt').hidden=tab==='mach'||tab==='team';$('fp').hidden=tab!=='parts'&&tab!=='eng';$('q').hidden=tab==='eng';
   const q=$('q').value.trim().toLowerCase(),m=$('fm').value,s=$('fs').value;
 
-  if(tab==='eng'){const E={},Z={id:'',log:0,cl:0,op:0,hrs:0,hn:0,pcs:0,urg:0},g=id=>(noKpi.has(id)||!engs.includes(id))?{...Z}:E[id]||(E[id]={...Z,id});
-    for(const r of rows.filter(r=>matchM(r,m,s))){if(r.by&&inPeriod(r.at)&&r.sheet_status!=='Cancelled'){g(r.by).log++;if(r.status!=='closed')g(r.by).op++}
-      if(isDone(r)&&r.closedBy&&inPeriod(r.closedAt)){const e=g(r.closedBy);e.cl++;if(isHigh(r))e.urg++;if(r.at&&r.closedAt>r.at){e.hrs+=(r.closedAt-r.at)/36e5;e.hn++}e.pcs+=partsOf(r).reduce((a,p)=>a+(+p.qty||1),0)}}
+  if(tab==='eng'){const E={},Z={id:'',log:0,cl:0,op:0,pcs:0},g=id=>(noKpi.has(id)||!engs.includes(id))?{...Z}:E[id]||(E[id]={...Z,id});
+    const FROM=Date.parse('2027-01-01T00:00:00+02:00');
     for(const n of engs)if(!noKpi.has(n))g(n);
-    const L=Object.values(E).map(e=>({...e,tot:e.log+e.cl})).sort((a,b)=>b.tot-a.tot||b.cl-a.cl),mx=Math.max(1,...L.map(e=>e.tot)),all=L.reduce((x,e)=>x+e.tot,0)||1,dur=h=>h<1?Math.round(h*60)+' min':h<48?(Math.round(h*10)/10)+' h':(Math.round(h/24*10)/10)+' days';
-    $('list').innerHTML=L.length?`<div class="scroll"><table class="stack"><thead><tr><th>Engineer</th><th class="num">Total score</th><th class="num">Share</th><th class="num">Tasks raised</th><th class="num">Tasks done</th><th class="num">High priority done</th><th class="num">Raised, still open</th><th class="num">Avg time to close</th><th class="num">Parts installed</th></tr></thead><tbody>${L.map((e,i)=>`<tr><td><b>${i+1}.</b> ${esc(nm(e.id))}</td><td class="num"><b>${e.tot}</b><div class="bar"><i style="width:${e.tot/mx*100}%;background:var(--teal)"></i></div></td><td class="num">${Math.round(e.tot/all*100)}%</td><td class="num">${e.log}</td><td class="num">${e.cl}</td><td class="num">${e.urg}</td><td class="num">${e.op}</td><td class="num">${e.hn?dur(e.hrs/e.hn):'—'}</td><td class="num">${e.pcs}</td></tr>`).join('')}</tbody></table></div><p class="mut">Total score = tasks the engineer raised + tasks the engineer did (Done). A task someone both raised and did counts once for each. Cancelled tasks don’t count.</p>`
-      :'<div class="empty">No tasks in this period yet.</div>';return}
+    for(const r of rows.filter(r=>matchM(r,m,s))){
+      if(r.by&&r.at>=FROM&&inPeriod(r.at)&&r.sheet_status!=='Cancelled'){g(r.by).log++;if(r.status!=='closed')g(r.by).op++}
+      if(isDone(r)&&r.closedBy&&r.closedAt>=FROM&&inPeriod(r.closedAt)){const e=g(r.closedBy);e.cl++;e.pcs+=partsOf(r).reduce((x,p)=>x+(+p.qty||1),0)}}
+    const L=Object.values(E).map(e=>({...e,tot:e.log+e.cl})).sort((a,b)=>b.tot-a.tot||b.cl-a.cl),mx=Math.max(1,...L.map(e=>e.tot));
+    $('list').innerHTML=`<div class="scroll"><table class="engt"><thead><tr><th>Engineer</th><th>Score</th><th>Raised</th><th>Done</th><th>Open</th><th>Parts</th></tr></thead><tbody>${L.map((e,i)=>`<tr><td class="en"><span class="rk">${i+1}</span>${esc(nm(e.id))}</td><td class="sc"><b>${e.tot}</b><div class="bar"><i style="width:${e.tot/mx*100}%;background:var(--teal)"></i></div></td><td>${e.log}</td><td>${e.cl}</td><td>${e.op}</td><td>${e.pcs}</td></tr>`).join('')}</tbody></table></div>
+      <p class="mut">Counting from 1 Jan 2027. <b>Score</b> = tasks raised + tasks done. <b>Open</b> = tasks they raised that are still open. <b>Parts</b> = spare parts they installed. Cancelled tasks don’t count.</p>`;return}
 
   if(tab==='parts'){const U=usage(),max=U[0]?U[0].qty:1;
     $('list').innerHTML=U.length?`<div class="row" style="margin:0 0 10px;justify-content:space-between;align-items:center"><span class="mut">${U.length} part numbers · ${U.reduce((a,u)=>a+u.qty,0)} pieces installed</span><button data-copyp>Copy table for Excel</button></div>
