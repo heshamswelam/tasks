@@ -1,5 +1,5 @@
 // Task Meter service worker: works offline, always takes the newest version when online, shows push notifications.
-const C = 'tasks-v10';
+const C = 'tasks-v11';
 const SHELL = ['./', 'index.html', 'manifest.json', 'icon-192.png', 'icon-512.png', 'icon-180.png', 'badge-96.png',
   'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js'];
 
@@ -40,7 +40,7 @@ self.addEventListener('push', e => {
   let d = {};
   try { d = e.data.json(); } catch (_) { d = { title: 'Task Meter', body: e.data ? e.data.text() : 'New task' }; }
   e.waitUntil(self.registration.showNotification(d.title || 'Task Meter', {
-    body: d.body || '', icon: 'icon-192.png', badge: 'badge-96.png', tag: 'task-' + Date.now(), data: { url: d.url || './' },
+    body: d.body || '', icon: 'icon-192.png', badge: 'badge-96.png', tag: 'task-' + Date.now(), renotify: false, requireInteraction: false, data: { url: d.url || './' },
   }));
 });
 self.addEventListener('notificationclick', e => {
