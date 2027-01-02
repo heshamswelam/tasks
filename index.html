@@ -505,7 +505,18 @@ $('btest').onclick=async()=>{const b=$('btest');b.disabled=true;
   try{const reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();if(!sub)throw new Error('This phone isn’t registered yet, tap the bell');
     const r=await sb.rpc('request_test_push',{p_endpoint:sub.endpoint});if(r.error)throw r.error;toast('Test sent — it should arrive in a few seconds')}
   catch(e){toast('Test failed: '+(e.message||e))}finally{setTimeout(()=>b.disabled=false,5000)}};
-bellInit();
+// Android app: turn notifications on by itself (asks for permission the first time)
+try{if(document.referrer.startsWith('android-app://'))localStorage.setItem('tm-twa','1')}catch(e){}
+const inAndroidApp=()=>{try{return localStorage.getItem('tm-twa')==='1'}catch(e){return false}};
+async function autoPush(){if(!inAndroidApp()||!pushOK()||!navigator.onLine)return;
+  try{const reg=await withTimeout(navigator.serviceWorker.ready,15000,'sw');
+    if(Notification.permission==='default'){const p=await withTimeout(Notification.requestPermission(),60000,'no answer');if(p!=='granted'){bellUI(false);return}}
+    if(Notification.permission!=='granted')return;
+    let sub=await reg.pushManager.getSubscription(),ok=false;
+    if(sub){const r=await sb.rpc('has_push_sub',{p_endpoint:sub.endpoint});ok=r.data===true}
+    if(!ok){sub=await freshSub(reg);await saveSub(sub)}
+    try{localStorage.setItem('tm-push','1')}catch(e){}bellUI(true)}catch(e){}}
+bellInit().then(autoPush);
 start();
 }
 </script>
